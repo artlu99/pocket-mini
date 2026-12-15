@@ -37,7 +37,7 @@ const refuse = (e: unknown) =>
     reswap: "innerHTML",
   });
 
-/** Warm up and Start answer with the panel that streams the box's steps. */
+/** Wake and Start answer with the panel that streams the box's steps. */
 async function begin(
   c: Context<AppEnv>,
   verb: string,
@@ -96,7 +96,7 @@ export const sshApi = new Hono<AppEnv>()
       }
     });
   })
-  .post("/ssh/boxes/:id/warm", (c) => begin(c, "Warm up"))
+  .post("/ssh/boxes/:id/warm", (c) => begin(c, "Wake"))
   .post("/ssh/boxes/:id/start", (c) => begin(c, "Start", true))
   .post("/ssh/boxes/:id/lease", async (c) => {
     const { instabox, leases } = c.var;
@@ -104,20 +104,6 @@ export const sshApi = new Hono<AppEnv>()
     if (!id) return c.text("Not found", 404);
     try {
       leases.set(id, (await instabox.lease(id, LEASE_SECONDS)).expiresAt);
-      return await fragment(
-        <BoxList base={c.var.cfg.basePath} {...await state(c)} />,
-      );
-    } catch (e) {
-      return await refuse(e);
-    }
-  })
-  .delete("/ssh/boxes/:id/lease", async (c) => {
-    const { instabox, leases } = c.var;
-    const id = machineId(c);
-    if (!id) return c.text("Not found", 404);
-    try {
-      await instabox.releaseLease(id);
-      leases.clear(id);
       return await fragment(
         <BoxList base={c.var.cfg.basePath} {...await state(c)} />,
       );

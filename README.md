@@ -29,28 +29,29 @@ formats, network), with yt-dlp's own line kept underneath.
 **SSH warm-up.** A free-plan instabox box pauses itself after 30 idle minutes, keeping memory and
 processes, and wakes on use. A run is capped at 120 minutes at first and grows with use to 480. A
 max-run pause starts a cooldown (5 to 20 minutes, longer when back to back) during which nothing
-wakes the box. A box paused or stopped outside this page does not wake on SSH. Warm up brings a
+wakes the box. A box paused or stopped outside this page does not wake on SSH. Wake brings a
 hand-paused one back. Start boots a stopped one.
 
 The page shows one card per box: its state (Running, Starting, Paused · idle, Paused, Stopped,
-Cooling down until…), the time left on its run cap, after how long it pauses, and whether Pocket Mini
-is holding it. The list refreshes every 15 seconds while the page is visible.
+Cooling down until…), the time left on its run cap, and — when Pocket Mini has pinned it —
+**Up until HH:MM**. Without that pin, a running box only says it may pause after ~30m quiet (instabox
+does not expose a live idle countdown). The list refreshes every 15 seconds while the page is visible.
 
-- **Warm up** streams its steps into the card: cooling down? say so and stop. Paused by hand? resume
-  it. Stopped by hand? say so, and point at Start. Paused itself? `wake` it (18 seconds, measured), and
-  say how long that took.
-  Then an `exec` ping (`echo warm`), which is the proof ssh will work, and a 30-minute lease so the
-  box is still up when you get there. Then "ssh in now."
-- **Keep awake 30m** takes that lease. **Release** drops it, so the box can pause itself after 30 idle
-  minutes and wake again the next time someone SSHs in.
+- **Wake** (when the box is not already running) streams its steps into the card: cooling down? say so
+  and stop. Paused by hand? resume it. Stopped by hand? say so, and point at Start. Paused itself?
+  `wake` it (18 seconds, measured), and say how long that took. Then an `exec` ping (`echo warm`),
+  which is the proof ssh will work, and a 30-minute stay-awake window so the box is still up when you
+  get there. Then "ssh in now."
+- **Stay awake** (when running) renews that 30-minute window — a reverse snooze. There is no Release;
+  the window just expires.
 - **Start** appears only for a box that was stopped. It boots it and then finishes the same steps.
 - **SSH command** mints a 24-hour token and shows `ssh -p <port> <token>@<host>` with a Copy button,
   for Termius, Blink or any terminal, next to the server's host-key fingerprint to compare with the
   app's prompt. The token is shown once and never stored.
 
 Every step is a documented instabox endpoint (`wake`, `exec`, an activity lease, `resume`, `start`), and happens only
-on a tap: nothing runs on a timer. Warm up stops at a cooldown, and on the free plan a lease holds
-off an idle pause without making the run longer.
+on a tap: nothing runs on a timer. Wake stops at a cooldown, and on the free plan the stay-awake
+window holds off an idle pause without making the run longer.
 
 ## Try it anywhere
 
@@ -157,7 +158,7 @@ What has to hold before this is done, and where each line stands. ✓ done · �
 | 1 | Pre-flight on the mini | ✗ |
 | 2 | Mock mode: all three pages render; the SSH page warms, resumes, starts, cools down | ✓ over HTTP and in 51 tests; not yet in a browser |
 | 3 | Real YouTube: a short video, a long one, a Shorts link, a `youtu.be` link, a playlist, a video inside a playlist, a private one, an age-restricted one, a deleted one; watch speed, progress and file names | ◐ a Shorts link became a tagged 128K mp3 with the cover embedded; the bot check is worded. YouTube then began demanding sign-in from this address, so the other eight did not run |
-| 4 | Real instabox key: list; warm while running, while idle-paused, while cooling down; resume a hand-paused box; lease on and off; SSH command pasted into Termius or Blink | ◐ list, warm while running, warm while idle-paused (18.3 s from the tap to awake, 21 s to "ssh in now"), lease on and off, and the SSH command with the real `ssh` client (fingerprint checked, token revoked) are done. Not yet: warm while cooling down, resume, start, and Termius or Blink on a phone |
+| 4 | Real instabox key: list; wake while running, while idle-paused, while cooling down; resume a hand-paused box; Stay awake; SSH command pasted into Termius or Blink | ◐ list, wake while running, wake while idle-paused (18.3 s from the tap to awake, 21 s to "ssh in now"), Stay awake, and the SSH command with the real `ssh` client (fingerprint checked, token revoked) are done. Not yet: wake while cooling down, resume, start, and Termius or Blink on a phone |
 | 5 | Phone: install on iOS and Android; kill the app and reopen (the recent list is still there); play inline; save a file; the Android share target; the iOS Shortcut | ✗ |
 | 6 | `kill -9` the deno process: launchd brings it back and the recent list survives. Reboot the mini: it comes back on its own | ✗ |
 | 7 | Leave it for two days: old downloads disappear; the disk stays under budget | ✗ as a wait. The sweep is unit-tested for age and budget |
@@ -183,7 +184,7 @@ with "Save to Files", and inline `<audio>` plays in place.
 | The yt-dlp pipeline, its progress lines, a failure, a cancel | tests with real yt-dlp 2026.12.12 and ffmpeg on generated media |
 | Real YouTube, one video | a Shorts link became a tagged 128K mp3, 213 s, with the cover embedded, served with byte ranges |
 | YouTube's bot check | the job ends in "YouTube is asking this server to prove it is not a bot…", with the raw line kept |
-| The real instabox API | list; the wake of an idle-paused box (18.3 s, instabox logging it as a `wake`, memory and processes kept); a warm-up on a running box (the exec ping answered in 1.8 s; a 30-minute lease); lease on and off; a 24-hour SSH token that logged in with the real `ssh` client, was listed and was revoked |
+| The real instabox API | list; the wake of an idle-paused box (18.3 s, instabox logging it as a `wake`, memory and processes kept); a wake on a running box (the exec ping answered in 1.8 s; a 30-minute stay-awake window); Stay awake; a 24-hour SSH token that logged in with the real `ssh` client, was listed and was revoked |
 | instabox's request and response shapes | the public OpenAPI document, `https://api.instabox.sh/v1/openapi.json` |
 
 Not verified:
@@ -217,13 +218,13 @@ Not verified:
 - **instabox.** `resume` and `start` need an `Idempotency-Key` header; `wake`, `exec` and the lease do not.
   Taking a lease wakes an idle-paused box. The machine object does not list its leases, so Pocket Mini keeps
   its own record of the ones it took (`data/leases.json`).
-- **Warm up and Start finish the job.** A hand-paused box is resumed, a stopped one is booted, and then
-  both run the same steps (ping, then the 30-minute lease). The operation comes from the box's state
-  at that moment, not from the button that was tapped.
+- **Wake and Start finish the job.** A hand-paused box is resumed, a stopped one is booted, and then
+  both run the same steps (ping, then the 30-minute stay-awake window). The operation comes from the
+  box's state at that moment, not from the button that was tapped.
 
 ## The decisions that were open
 
-Every recommended option was taken: htmx + daisyUI rather than Preact; a 30-minute lease on warm-up;
-the SSH-command button; 48 h, 2 GB and 128K; a LaunchAgent rather than a LaunchDaemon; the root of the
-tailnet name rather than a path; Deno rather than Node; and a clean start rather than carrying the
-prototype over.
+Every recommended option was taken: htmx + daisyUI rather than Preact; a 30-minute stay-awake window
+on Wake; the SSH-command button; 48 h, 2 GB and 128K; a LaunchAgent rather than a LaunchDaemon; the
+root of the tailnet name rather than a path; Deno rather than Node; and a clean start rather than
+carrying the prototype over.

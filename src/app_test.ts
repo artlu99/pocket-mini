@@ -59,22 +59,26 @@ Deno.test("pages: the launcher, MP3 and SSH render with the PWA shell", async ()
   for (const badge of ["Running", "Paused · idle", "Stopped", "Cooling down"]) ok(ssh.includes(badge), badge);
   ok(ssh.includes(">Paused</span>"), "paused by hand has no reason after it");
   match(ssh, /Cooling down until \d\d:\d\d \(9m\)/);
-  match(ssh, /Pauses after 30m idle/);
+  match(ssh, /May pause after ~30m quiet/);
   match(ssh, /Run cap: \d+h \d+m left/);
-  match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_build\/warm"[^>]*>Warm up</);
+  match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_build\/warm"[^>]*>Wake</);
   match(
     ssh,
-    /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_render\/warm"[^>]*disabled[^>]*>Warm up</,
+    /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_render\/warm"[^>]*disabled[^>]*>Wake</,
     "no waking a cooling box",
   );
-  match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_scratch\/warm"[^>]*>Warm up</);
+  match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_scratch\/warm"[^>]*>Wake</);
   match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_archive\/start"[^>]*>Start</);
-  match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_dev\/lease"[^>]*>Keep awake 30m</);
-  ok(!ssh.includes(">Resume<") && !ssh.includes(">Sleep<"), "no separate pause or resume");
+  match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_dev\/lease"[^>]*>Stay awake</);
+  ok(!ssh.includes("/m_dev/warm"), "a running box gets Stay awake, not Wake");
+  ok(
+    !ssh.includes(">Resume<") && !ssh.includes(">Sleep<") && !ssh.includes(">Release<"),
+    "no pause, resume or release",
+  );
   match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_dev\/ssh-token"[^>]*>SSH command</);
   ok(
     !ssh.includes("/m_archive/warm"),
-    "a stopped box gets Start, not Warm up",
+    "a stopped box gets Start, not Wake",
   );
   match(ssh, /setInterval\(\(\)=>\{if\(!document\.hidden\)htmx\.trigger/);
   match(ssh, /<div id="boxes" hx-get="\/ssh\/boxes" hx-trigger="refresh" hx-swap="innerHTML">/);
@@ -168,7 +172,6 @@ Deno.test("guard: a request another site made the browser send is refused", asyn
     ["/api/ssh/boxes/m_build/warm", { method: "POST", headers: cross }],
     ["/api/ssh/boxes/m_archive/start", { method: "POST", headers: cross }],
     ["/api/ssh/boxes/m_dev/lease", { method: "POST", headers: cross }],
-    ["/api/ssh/boxes/m_dev/lease", { method: "DELETE", headers: cross }],
     ["/api/ssh/boxes/m_dev/ssh-token", { method: "POST", headers: cross }],
   ];
   for (const [path, init] of cases) {
@@ -527,13 +530,13 @@ Deno.test("share: the Android share target and the iOS Shortcut", async () => {
   ok((await (await app.request("/yt?err=Nope")).text()).includes("Nope"));
 });
 
-Deno.test("ssh: warm up streams its steps, then the list refreshes", async () => {
+Deno.test("ssh: wake streams its steps, then the list refreshes", async () => {
   const { app, deps } = testApp();
   const res = await app.request("/api/ssh/boxes/m_build/warm", { method: "POST", headers: htmx });
   eq(res.status, 200);
   const html = await res.text();
   ok(html.includes('sse-connect="/api/ssh/boxes/m_build/events" sse-close="close"'));
-  ok(html.includes("Warm up build"));
+  ok(html.includes("Wake build"));
   ok(html.includes('sse-swap="log" hx-swap="beforeend"'));
   ok(html.includes('hx-trigger="sse:refresh" hx-target="#boxes"'), "the cards reload when it is over");
 
@@ -548,8 +551,8 @@ Deno.test("ssh: warm up streams its steps, then the list refreshes", async () =>
       "Awake in ",
       "Pinging the exec path…",
       "Answered &quot;warm&quot; in ",
-      "Holding it awake for 30 min…",
-      "Held awake until ",
+      "Keeping it up for 30 min…",
+      "Up until ",
       "ssh in now.",
     ]
   ) {
@@ -568,16 +571,20 @@ Deno.test("ssh: warm up streams its steps, then the list refreshes", async () =>
 
   eq((await app.request("/api/ssh/boxes/m_nope/events")).status, 204, "nothing to stream");
   const list = await (await app.request("/ssh/boxes")).text();
-  ok(list.includes("Held awake until") && list.includes(">Release</button>"));
+  ok(list.includes("Up until ") && list.includes(">Stay awake</button>"));
+  ok(!list.includes(">Release<"), "no Release after a wake");
+  // build is now running (woken); Wake remains for scratch and render (cooling); archive has Start; dev/build have Stay awake.
   ok(
-    (list.match(/>Warm up</g) ?? []).length === 4,
-    "dev, build, scratch and render; a stopped box has Start instead",
+    (list.match(/>Wake</g) ?? []).length === 2,
+    "scratch and render still show Wake; build is running so it does not",
   );
+  ok(list.includes('hx-post="/api/ssh/boxes/m_build/lease"'));
+  eq((list.match(/>Stay awake</g) ?? []).length, 2, "dev and the newly woken build");
 
-  // Warm up brings a hand-paused box back, then finishes the same steps.
+  // Wake brings a hand-paused box back, then finishes the same steps.
   match(
     await (await app.request("/api/ssh/boxes/m_scratch/warm", { method: "POST", headers: htmx })).text(),
-    /Warm up scratch/,
+    /Wake scratch/,
   );
   const resumed = (await sse(await app.request("/api/ssh/boxes/m_scratch/events"))).map((f) => f[1]).join(
     "\n",
@@ -600,34 +607,25 @@ Deno.test("ssh: warm up streams its steps, then the list refreshes", async () =>
   ok(cooling[0][1].includes("text-warning"));
 });
 
-Deno.test("ssh: keep awake, release, and the SSH command", async () => {
+Deno.test("ssh: stay awake and the SSH command", async () => {
   const { app, deps } = testApp();
   const before = await (await app.request("/ssh/boxes")).text();
-  eq((before.match(/>Keep awake 30m</g) ?? []).length, 3, "running, idle-paused and cooling-down boxes");
+  eq((before.match(/>Stay awake</g) ?? []).length, 1, "only a running box can stay awake");
   eq(before.includes(">Release</button>"), false);
 
   const on = await app.request("/api/ssh/boxes/m_dev/lease", { method: "POST", headers: htmx });
   eq(on.status, 200);
   const held = await on.text();
-  ok(held.includes("Held awake until") && held.includes(">Release</button>"));
-  eq((held.match(/>Keep awake 30m</g) ?? []).length, 2);
+  ok(held.includes("Up until ") && held.includes(">Stay awake</button>"));
+  eq((held.match(/>Stay awake</g) ?? []).length, 1, "Stay awake renews; it does not disappear");
   eq(typeof deps.leases.active("m_dev"), "string");
-
-  const off = await app.request("/api/ssh/boxes/m_dev/lease", { method: "DELETE", headers: htmx });
-  eq(off.status, 200);
-  eq(
-    (off.headers.get("content-type") ?? "").includes("text/html"),
-    true,
-    "htmx expects the cards back, not 204",
-  );
-  ok((await off.text()).includes(">Keep awake 30m</button>"));
-  eq(deps.leases.active("m_dev"), undefined);
+  ok(!held.includes("May pause after"), "the up-until clock replaces the idle hint");
 
   // A box that is down by hand: refused, and the refusal lands in the notice at the top.
   const refused = await app.request("/api/ssh/boxes/m_archive/lease", { method: "POST", headers: htmx });
   eq(refused.headers.get("HX-Retarget"), "#notice");
   eq(refused.headers.get("HX-Reswap"), "innerHTML");
-  ok((await refused.text()).includes("The box is not running. Warm it up first."));
+  ok((await refused.text()).includes("The box is not running. Wake it first."));
   eq(deps.leases.active("m_archive"), undefined);
 
   const cmd = await app.request("/api/ssh/boxes/m_archive/ssh-token", { method: "POST", headers: htmx });
@@ -707,7 +705,7 @@ Deno.test("boot: index.tsx wiring loads what is on disk and sweeps at start", as
     new URL("../static/", import.meta.url).pathname,
   );
   const page = await (await app.request("/ssh")).text();
-  ok(page.includes("Held awake until"), "a lease taken before the restart is still shown");
+  ok(page.includes("Up until "), "a stay-awake window taken before the restart is still shown");
   const ytPage = await (await app.request("/yt")).text();
   ok(
     (await (await app.request(`/yt?job=${interrupted.id}`)).text()).includes("Interrupted"),

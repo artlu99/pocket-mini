@@ -74,8 +74,8 @@ Deno.test("warm: a box that is already running is pinged and held, never woken",
   eq(texts[0], "Already running.");
   eq(texts[1], "Pinging the exec path…");
   eq(/Answered "warm" in \d+ ms\. That is the proof ssh needs\./.test(texts[2]), true, texts[2]);
-  eq(texts[3], "Holding it awake for 30 min…");
-  eq(/Held awake until \d\d:\d\d\. ssh in now\./.test(texts[4]), true, texts[4]);
+  eq(texts[3], "Keeping it up for 30 min…");
+  eq(/Up until \d\d:\d\d\. ssh in now\./.test(texts[4]), true, texts[4]);
   eq(lines.map((l) => l.level), ["info", "info", "ok", "info", "ok"]);
   eq(leases.length, 1);
   const ms = Date.parse(leases[0]) - Date.now();
@@ -172,7 +172,7 @@ Deno.test("describeError: words for every refusal the API has", () => {
     why("machine_cooldown", { retryAfterSeconds: 301 }),
     "Cooling down (6 min). Nothing can wake it before then.",
   );
-  eq(why("machine_not_running"), "The box is not running. Warm it up first.");
+  eq(why("machine_not_running"), "The box is not running. Wake it first.");
   eq(
     why("missing_scope"),
     "The API key lacks a scope this needs. Make it with machines:read and machines:write.",

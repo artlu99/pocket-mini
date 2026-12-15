@@ -88,9 +88,8 @@ export function BoxCard(
   { base, m, held }: { base: string; m: Machine; held?: string },
 ) {
   const cooling = Date.parse(m.cooldownUntil ?? "") > Date.now();
-  const pausedByHand = m.state === "suspended" && !m.autoSuspendedAt;
   const stopped = m.state === "stopped";
-  const canWake = !pausedByHand && !stopped;
+  const running = m.state === "running";
   const b = badge(m, cooling);
   const api = `${base}/api/ssh/boxes/${m.id}`;
   const facts: string[] = [];
@@ -99,13 +98,13 @@ export function BoxCard(
       `Cooling down until ${clock(m.cooldownUntil)} (${duration(Date.parse(m.cooldownUntil) - Date.now())})`,
     );
   }
-  if (held) facts.push(`Held awake until ${clock(held)}`);
-  if (m.state === "running") {
+  if (held) facts.push(`Up until ${clock(held)}`);
+  if (running) {
     const cap = runCapLeft(m);
     if (cap !== undefined) facts.push(`Run cap: ${duration(cap)} left`);
-    if (m.autoSuspendAfterSeconds) {
+    if (!held && m.autoSuspendAfterSeconds) {
       facts.push(
-        `Pauses after ${Math.round(m.autoSuspendAfterSeconds / 60)}m idle`,
+        `May pause after ~${Math.round(m.autoSuspendAfterSeconds / 60)}m quiet`,
       );
     }
   }
@@ -131,7 +130,7 @@ export function BoxCard(
       )}
 
       <div class="mt-1 flex flex-wrap gap-2">
-        {!stopped && (
+        {!stopped && !running && (
           <button
             type="button"
             class="btn btn-primary btn-sm"
@@ -140,7 +139,7 @@ export function BoxCard(
             hx-swap="innerHTML"
             disabled={cooling}
           >
-            Warm up
+            Wake
           </button>
         )}
         {stopped && (
@@ -154,30 +153,16 @@ export function BoxCard(
             Start
           </button>
         )}
-        {canWake && (
-          held
-            ? (
-              <button
-                type="button"
-                class="btn btn-soft btn-sm"
-                hx-delete={`${api}/lease`}
-                hx-target="#boxes"
-                hx-swap="innerHTML"
-              >
-                Release
-              </button>
-            )
-            : (
-              <button
-                type="button"
-                class="btn btn-soft btn-sm"
-                hx-post={`${api}/lease`}
-                hx-target="#boxes"
-                hx-swap="innerHTML"
-              >
-                Keep awake 30m
-              </button>
-            )
+        {running && (
+          <button
+            type="button"
+            class="btn btn-soft btn-sm"
+            hx-post={`${api}/lease`}
+            hx-target="#boxes"
+            hx-swap="innerHTML"
+          >
+            Stay awake
+          </button>
         )}
         <button
           type="button"
@@ -193,7 +178,7 @@ export function BoxCard(
   );
 }
 
-/** The response to Warm up and Start: it opens the box's event stream and shows its steps as they happen. */
+/** The response to Wake and Start: it opens the box's event stream and shows its steps as they happen. */
 export function ActionPanel(
   { base, id, title }: { base: string; id: string; title: string },
 ) {

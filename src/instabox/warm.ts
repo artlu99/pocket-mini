@@ -19,7 +19,7 @@ export function describeError(e: unknown): string {
     case "machine_cooldown":
       return `Cooling down${wait}. Nothing can wake it before then.`;
     case "machine_not_running":
-      return "The box is not running. Warm it up first.";
+      return "The box is not running. Wake it first.";
     case "missing_scope":
       return "The API key lacks a scope this needs. Make it with machines:read and machines:write.";
     case "missing_key":
@@ -118,10 +118,10 @@ export async function warmUp(
   );
 
   const leaseSeconds = opts.leaseSeconds ?? LEASE_SECONDS;
-  log(`Holding it awake for ${leaseSeconds / 60} min…`);
+  log(`Keeping it up for ${leaseSeconds / 60} min…`);
   const lease = await api.lease(id, leaseSeconds);
   opts.onLease?.(lease.expiresAt);
-  log(`Held awake until ${clock(lease.expiresAt)}. ssh in now.`, "ok");
+  log(`Up until ${clock(lease.expiresAt)}. ssh in now.`, "ok");
 }
 
 export interface WarmSession {
