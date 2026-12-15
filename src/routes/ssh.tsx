@@ -37,7 +37,7 @@ const refuse = (e: unknown) =>
     reswap: "innerHTML",
   });
 
-/** Warm up, Resume and Start all answer with the panel that streams the box's steps. */
+/** Warm up and Start answer with the panel that streams the box's steps. */
 async function begin(
   c: Context<AppEnv>,
   verb: string,
@@ -97,7 +97,6 @@ export const sshApi = new Hono<AppEnv>()
     });
   })
   .post("/ssh/boxes/:id/warm", (c) => begin(c, "Warm up"))
-  .post("/ssh/boxes/:id/resume", (c) => begin(c, "Resume", true))
   .post("/ssh/boxes/:id/start", (c) => begin(c, "Start", true))
   .post("/ssh/boxes/:id/lease", async (c) => {
     const { instabox, leases } = c.var;

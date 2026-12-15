@@ -91,23 +91,17 @@ Deno.test("warm: a box that paused itself is woken first, and the wait is report
   eq(texts.at(-1)!.endsWith("ssh in now."), true);
 });
 
-Deno.test("warm: a box paused or stopped by hand is left alone, unless asked to bring it back", async () => {
+Deno.test("warm: a hand-paused box is resumed; a stopped one waits for Start", async () => {
   const m = api();
   const paused = await warm(m, "m_scratch");
-  eq(paused.texts, ["Paused by hand. Use Resume to bring it back."]);
-  eq(paused.last.level, "warn");
-  eq(paused.leases, []);
-  eq((await m.get("m_scratch")).state, "suspended", "nothing was done to it");
+  eq(paused.texts[0], "Resuming (it was paused by hand)…");
+  eq((await m.get("m_scratch")).state, "running");
+  eq(paused.leases.length, 1, "and then held awake like any other");
+  eq(/^Resumed in [\d.]+ s\.$/.test(paused.texts[1]), true, paused.texts[1]);
 
   const stopped = await warm(m, "m_archive");
   eq(stopped.texts, ["Stopped by hand. Use Start to boot it."]);
   eq((await m.get("m_archive")).state, "stopped");
-
-  const resumed = await warm(m, "m_scratch", { revive: true });
-  eq(resumed.texts[0], "Resuming (it was paused by hand)…");
-  eq(/^Resumed in [\d.]+ s\.$/.test(resumed.texts[1]), true, resumed.texts[1]);
-  eq((await m.get("m_scratch")).state, "running");
-  eq(resumed.leases.length, 1, "and then held awake like any other");
 
   const started = await warm(m, "m_archive", { revive: true });
   eq(started.texts[0], "Starting (it was stopped)…");

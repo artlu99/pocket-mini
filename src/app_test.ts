@@ -67,13 +67,14 @@ Deno.test("pages: the launcher, MP3 and SSH render with the PWA shell", async ()
     /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_render\/warm"[^>]*disabled[^>]*>Warm up</,
     "no waking a cooling box",
   );
-  match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_scratch\/resume"[^>]*>Resume</);
+  match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_scratch\/warm"[^>]*>Warm up</);
   match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_archive\/start"[^>]*>Start</);
   match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_dev\/lease"[^>]*>Keep awake 30m</);
+  ok(!ssh.includes(">Resume<") && !ssh.includes(">Sleep<"), "no separate pause or resume");
   match(ssh, /<button[^>]*hx-post="\/api\/ssh\/boxes\/m_dev\/ssh-token"[^>]*>SSH command</);
   ok(
-    !ssh.includes("/m_scratch/warm") && !ssh.includes("/m_archive/warm"),
-    "no Warm up on a box down by hand",
+    !ssh.includes("/m_archive/warm"),
+    "a stopped box gets Start, not Warm up",
   );
   match(ssh, /setInterval\(\(\)=>\{if\(!document\.hidden\)htmx\.trigger/);
   match(ssh, /<div id="boxes" hx-get="\/ssh\/boxes" hx-trigger="refresh" hx-swap="innerHTML">/);
@@ -165,7 +166,6 @@ Deno.test("guard: a request another site made the browser send is refused", asyn
     ["/api/yt/jobs/abc/cancel", { method: "POST", headers: cross }],
     ["/api/yt/jobs/abc/events", { headers: cross }],
     ["/api/ssh/boxes/m_build/warm", { method: "POST", headers: cross }],
-    ["/api/ssh/boxes/m_scratch/resume", { method: "POST", headers: cross }],
     ["/api/ssh/boxes/m_archive/start", { method: "POST", headers: cross }],
     ["/api/ssh/boxes/m_dev/lease", { method: "POST", headers: cross }],
     ["/api/ssh/boxes/m_dev/lease", { method: "DELETE", headers: cross }],
@@ -570,14 +570,14 @@ Deno.test("ssh: warm up streams its steps, then the list refreshes", async () =>
   const list = await (await app.request("/ssh/boxes")).text();
   ok(list.includes("Held awake until") && list.includes(">Release</button>"));
   ok(
-    (list.match(/>Warm up</g) ?? []).length === 3,
-    "dev, build and render have one; the two down by hand have Resume and Start",
+    (list.match(/>Warm up</g) ?? []).length === 4,
+    "dev, build, scratch and render; a stopped box has Start instead",
   );
 
-  // Resume and Start take the box through the same steps.
+  // Warm up brings a hand-paused box back, then finishes the same steps.
   match(
-    await (await app.request("/api/ssh/boxes/m_scratch/resume", { method: "POST", headers: htmx })).text(),
-    /Resume scratch/,
+    await (await app.request("/api/ssh/boxes/m_scratch/warm", { method: "POST", headers: htmx })).text(),
+    /Warm up scratch/,
   );
   const resumed = (await sse(await app.request("/api/ssh/boxes/m_scratch/events"))).map((f) => f[1]).join(
     "\n",

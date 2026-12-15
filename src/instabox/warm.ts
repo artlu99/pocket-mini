@@ -58,9 +58,9 @@ export interface WarmOptions {
 }
 
 /**
- * The warm-up, step by step: cooling down? say so and stop. Paused or stopped by hand? say so, or
- * bring it back if asked. Paused itself? wake it, and time it. Then an exec ping, which is the
- * proof ssh needs, and a lease so the box is still up when the person gets there.
+ * The warm-up, step by step: cooling down? say so and stop. Paused by hand? resume it. Stopped by
+ * hand? say so, or boot it if asked. Paused itself? wake it, and time it. Then an exec ping, which
+ * is the proof ssh needs, and a lease so the box is still up when the person gets there.
  * `log` is called as each step ends; a refusal surfaces as an InstaboxError, which the caller
  * words with describeError.
  */
@@ -82,13 +82,8 @@ export async function warmUp(
   }
   const pausedByHand = m.state === "suspended" && !m.autoSuspendedAt;
   const stopped = m.state === "stopped";
-  if ((pausedByHand || stopped) && !opts.revive) {
-    return log(
-      pausedByHand
-        ? "Paused by hand. Use Resume to bring it back."
-        : "Stopped by hand. Use Start to boot it.",
-      "warn",
-    );
+  if (stopped && !opts.revive) {
+    return log("Stopped by hand. Use Start to boot it.", "warn");
   }
   // Chosen by the box's state now, not by the button that was tapped: the card may be a moment old.
   if (pausedByHand || stopped) {
@@ -136,7 +131,7 @@ export interface WarmSession {
   finished: Promise<void>;
 }
 
-/** One warm-up per box at a time. Whoever connects sees the same lines, from the start. */
+/** One job per box at a time. Whoever connects sees the same lines, from the start. */
 export class Warmups {
   #sessions = new Map<string, WarmSession>();
 
@@ -148,14 +143,23 @@ export class Warmups {
 
   /** Start a warm-up, or join the one already running for this box. */
   start(api: Instabox, id: string, opts: WarmOptions = {}): WarmSession {
+    return this.#run(id, (log) =>
+      warmUp(api, id, log, {
+        ...opts,
+        onLease: (expiresAt) => this.onLease(id, expiresAt),
+      }));
+  }
+
+  #run(
+    id: string,
+    job: (log: (text: string, level?: Level) => void) => Promise<void>,
+  ): WarmSession {
     const running = this.#sessions.get(id);
     if (running && !running.done) return running;
     const s: WarmSession = { lines: [], done: false, finished: Promise.resolve() };
     this.#sessions.set(id, s);
-    s.finished = warmUp(api, id, (text, level = "info") => s.lines.push({ text, level }), {
-      ...opts,
-      onLease: (expiresAt) => this.onLease(id, expiresAt),
-    })
+    const log = (text: string, level: Level = "info") => s.lines.push({ text, level });
+    s.finished = job(log)
       .catch((e) => void s.lines.push({ text: describeError(e), level: "bad" }))
       .finally(() => s.done = true);
     return s;

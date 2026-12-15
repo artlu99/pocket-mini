@@ -131,7 +131,7 @@ export function BoxCard(
       )}
 
       <div class="mt-1 flex flex-wrap gap-2">
-        {canWake && (
+        {!stopped && (
           <button
             type="button"
             class="btn btn-primary btn-sm"
@@ -141,17 +141,6 @@ export function BoxCard(
             disabled={cooling}
           >
             Warm up
-          </button>
-        )}
-        {pausedByHand && (
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            hx-post={`${api}/resume`}
-            hx-target="#action"
-            hx-swap="innerHTML"
-          >
-            Resume
           </button>
         )}
         {stopped && (
@@ -204,7 +193,7 @@ export function BoxCard(
   );
 }
 
-/** The response to Warm up, Resume and Start: it opens the box's event stream and shows its steps as they happen. */
+/** The response to Warm up and Start: it opens the box's event stream and shows its steps as they happen. */
 export function ActionPanel(
   { base, id, title }: { base: string; id: string; title: string },
 ) {

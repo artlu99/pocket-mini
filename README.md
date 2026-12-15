@@ -2,7 +2,7 @@
 
 One small Hono app on your own machine, reachable only over Tailscale, built for a phone.
 Two tools: **YouTube → MP3** (`/yt`) and **SSH warm-up** for an instabox box (`/ssh`).
-This file is both the design summary and the manual.
+This file is both the design summary and the manual. Not affiliated with InstaBox.
 
 - Runtime: Deno 2.9 or later. No build step for the app, no Node anywhere.
 - Dependencies: `hono`. Tailwind 4 and daisyUI 5 build the one stylesheet (`deno task css`), and the result is committed.
@@ -29,23 +29,28 @@ formats, network), with yt-dlp's own line kept underneath.
 **SSH warm-up.** A free-plan instabox box pauses itself after 30 idle minutes, keeping memory and
 processes, and wakes on use. A run is capped at 120 minutes at first and grows with use to 480. A
 max-run pause starts a cooldown (5 to 20 minutes, longer when back to back) during which nothing
-wakes the box. A box you paused or stopped by hand does not wake on use: it needs Resume or Start.
+wakes the box. A box paused or stopped outside this page does not wake on SSH. Warm up brings a
+hand-paused one back. Start boots a stopped one.
 
 The page shows one card per box: its state (Running, Starting, Paused · idle, Paused, Stopped,
 Cooling down until…), the time left on its run cap, after how long it pauses, and whether Pocket Mini
 is holding it. The list refreshes every 15 seconds while the page is visible.
 
-- **Warm up** streams its steps into the card: cooling down? say so and stop. Paused or stopped by
-  hand? say so, and point at Resume or Start. Paused itself? `wake` it (18 seconds, measured), and say
-  how long that took.
+- **Warm up** streams its steps into the card: cooling down? say so and stop. Paused by hand? resume
+  it. Stopped by hand? say so, and point at Start. Paused itself? `wake` it (18 seconds, measured), and
+  say how long that took.
   Then an `exec` ping (`echo warm`), which is the proof ssh will work, and a 30-minute lease so the
   box is still up when you get there. Then "ssh in now."
-- **Keep awake 30m** takes that lease, or releases it.
-- **Resume** and **Start** appear only for a box that is down by hand. They bring it back and then
-  finish the same steps.
+- **Keep awake 30m** takes that lease. **Release** drops it, so the box can pause itself after 30 idle
+  minutes and wake again the next time someone SSHs in.
+- **Start** appears only for a box that was stopped. It boots it and then finishes the same steps.
 - **SSH command** mints a 24-hour token and shows `ssh -p <port> <token>@<host>` with a Copy button,
   for Termius, Blink or any terminal, next to the server's host-key fingerprint to compare with the
   app's prompt. The token is shown once and never stored.
+
+Every step is a documented instabox endpoint (`wake`, `exec`, an activity lease, `resume`, `start`), and happens only
+on a tap: nothing runs on a timer. Warm up stops at a cooldown, and on the free plan a lease holds
+off an idle pause without making the run longer.
 
 ## Try it anywhere
 
@@ -72,6 +77,8 @@ instabox keys create --name pocket-mini --scope machines:read --scope machines:w
    (`sudo pmset -a sleep 0 disksleep 0`).
 2. Publish it on the tailnet, never `funnel`:
    `tailscale serve --bg --https=443 http://127.0.0.1:3000`.
+   The app has no login of its own: anyone who can open the page can wake a box or mint an SSH
+   token into it, so the tailnet is the only door, and it should be one you alone are on.
    HTTPS is not optional: the service worker and installing need it. If 443 is taken on the mini,
    use `--https=8443`, or mount the app under a prefix with `BASE_PATH`.
 3. Install it as a LaunchAgent, which fills in every absolute path for you:
@@ -176,7 +183,7 @@ with "Save to Files", and inline `<audio>` plays in place.
 | The yt-dlp pipeline, its progress lines, a failure, a cancel | tests with real yt-dlp 2026.12.12 and ffmpeg on generated media |
 | Real YouTube, one video | a Shorts link became a tagged 128K mp3, 213 s, with the cover embedded, served with byte ranges |
 | YouTube's bot check | the job ends in "YouTube is asking this server to prove it is not a bot…", with the raw line kept |
-| The real instabox API | list; the wake of an idle-paused box (18.3 s, instabox logging it as a `wake`, memory and processes kept); a warm-up on a running box (the exec ping answered in 1.8 s; a 30-minute lease); lease on and off; a 24-hour SSH token that logged in with the real `ssh` client, was listed and was revoked; the warm-up's ping leaves no trace in the box's command history |
+| The real instabox API | list; the wake of an idle-paused box (18.3 s, instabox logging it as a `wake`, memory and processes kept); a warm-up on a running box (the exec ping answered in 1.8 s; a 30-minute lease); lease on and off; a 24-hour SSH token that logged in with the real `ssh` client, was listed and was revoked |
 | instabox's request and response shapes | the public OpenAPI document, `https://api.instabox.sh/v1/openapi.json` |
 
 Not verified:
@@ -210,8 +217,9 @@ Not verified:
 - **instabox.** `resume` and `start` need an `Idempotency-Key` header; `wake`, `exec` and the lease do not.
   Taking a lease wakes an idle-paused box. The machine object does not list its leases, so Pocket Mini keeps
   its own record of the ones it took (`data/leases.json`).
-- **Resume and Start finish the job.** They run the same steps as Warm up (ping, then the 30-minute lease),
-  picking the operation from the box's state at that moment, not from the button that was tapped.
+- **Warm up and Start finish the job.** A hand-paused box is resumed, a stopped one is booted, and then
+  both run the same steps (ping, then the 30-minute lease). The operation comes from the box's state
+  at that moment, not from the button that was tapped.
 
 ## The decisions that were open
 
