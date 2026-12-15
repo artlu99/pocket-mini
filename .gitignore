@@ -1,0 +1,6 @@
+.env
+data/
+css/node_modules/
+.DS_Store
+AGENTS.md
+deno.lock

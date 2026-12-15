@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Pocket Mini as a LaunchAgent: runs while you are logged in, and launchd brings it back after a
+  crash or a reboot. Do not install this file by hand; scripts/install.sh fills in the paths.
+  Stop it with: launchctl bootout gui/$UID/dev.pocket-mini.app
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.pocket-mini.app</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>__DENO__</string>
+    <string>run</string>
+    <string>--env-file=__APP__/.env</string>
+    <string>--allow-env</string>
+    <string>--allow-read=__APP__</string>
+    <string>--allow-write=__APP__</string>
+    <string>--allow-net=api.instabox.sh,127.0.0.1</string>
+    <string>--allow-run=__YTDLP__</string>
+    <string>__APP__/src/index.tsx</string>
+  </array>
+
+  <key>WorkingDirectory</key>
+  <string>__APP__</string>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+
+  <key>StandardOutPath</key>
+  <string>__LOGS__/pocket-mini.log</string>
+  <key>StandardErrorPath</key>
+  <string>__LOGS__/pocket-mini.log</string>
+</dict>
+</plist>

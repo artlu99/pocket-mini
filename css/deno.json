@@ -1,0 +1,11 @@
+{
+  "nodeModulesDir": "auto",
+  "imports": {
+    "tailwindcss": "npm:tailwindcss@^4",
+    "daisyui": "npm:daisyui@^5",
+    "@tailwindcss/cli": "npm:@tailwindcss/cli@^4"
+  },
+  "tasks": {
+    "build": "deno run -A npm:@tailwindcss/cli@4 -i tailwind.css -o ../static/app.css --minify"
+  }
+}

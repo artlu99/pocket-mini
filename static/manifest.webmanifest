@@ -1,0 +1,26 @@
+{
+  "id": "./",
+  "name": "Pocket Mini",
+  "short_name": "Pocket Mini",
+  "description": "Your own machine, from your phone.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f4f5",
+  "theme_color": "#f4f4f5",
+  "icons": [
+    { "src": "./static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./static/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./static/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "YouTube → MP3", "short_name": "MP3", "url": "./yt", "icons": [{ "src": "./static/icons/icon-96.png", "sizes": "96x96", "type": "image/png" }] },
+    { "name": "SSH warm-up", "short_name": "SSH", "url": "./ssh", "icons": [{ "src": "./static/icons/icon-96.png", "sizes": "96x96", "type": "image/png" }] }
+  ],
+  "share_target": {
+    "action": "./yt/share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": { "url": "url", "title": "title", "text": "text" }
+  }
+}

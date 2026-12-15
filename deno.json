@@ -1,0 +1,35 @@
+{
+  "imports": {
+    "hono": "npm:hono@^5"
+  },
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "hono/jsx",
+    "strict": true,
+    "types": []
+  },
+  "tasks": {
+    "start": "deno run --allow-env --env-file=.env --allow-read=. --allow-write=. --allow-net=api.instabox.sh,127.0.0.1 --allow-run=/opt/homebrew/bin/yt-dlp src/index.tsx",
+    "dev": "deno run --watch --allow-env --env-file=.env --allow-read=. --allow-write=. --allow-net=api.instabox.sh,127.0.0.1 --allow-run=/opt/homebrew/bin/yt-dlp,yt-dlp src/index.tsx",
+    "check": "deno check src/**/*.ts src/**/*.tsx",
+    "test": "deno test --allow-read --allow-write --allow-env --allow-run=yt-dlp,ffmpeg,ffprobe,/opt/homebrew/bin/yt-dlp,/opt/homebrew/bin/ffmpeg,/opt/homebrew/bin/ffprobe src",
+    "css": "deno task --config css/deno.json build"
+  },
+  "lint": {
+    "exclude": [
+      "static/",
+      "data/",
+      "css/node_modules/"
+    ]
+  },
+  "fmt": {
+    "lineWidth": 110,
+    "indentWidth": 2,
+    "singleQuote": false,
+    "exclude": [
+      "static/",
+      "data/",
+      "css/node_modules/"
+    ]
+  }
+}
