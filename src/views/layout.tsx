@@ -104,7 +104,7 @@ export function HomePage({ base, mock }: { base: string; mock: boolean }) {
           <div class="min-w-0 flex-1">
             <div class="font-semibold tracking-tight">YouTube → MP3</div>
             <p class="mt-0.5 text-sm leading-snug text-base-content/70">
-              Paste a link. Save the mp3 to your phone.
+              Convert here. Download when ready.
             </p>
           </div>
           <IconChevron />
