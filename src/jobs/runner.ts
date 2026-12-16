@@ -1,3 +1,4 @@
+import { mp3Tags } from "./id3.ts";
 import { ACTIVE, type Job, type JobFile, type JobStore } from "./store.ts";
 import { explain, fileName, mp3s, splitStem, type YtdlpApi, YtdlpError } from "./ytdlp.ts";
 
@@ -93,6 +94,14 @@ export class Runner {
         const { index, id } = splitStem(stem);
         return { stem, name: fileName(index, titles.get(id)), size };
       });
+      for (const f of files) {
+        // For the page only: a tag that cannot be read must not cost anyone a finished download.
+        const tags = await mp3Tags(`${dir}/${f.stem}.mp3`).catch((e: unknown) => {
+          console.error(`pocket-mini: could not read the tags of ${f.name}:`, e);
+          return undefined;
+        });
+        if (tags) f.tags = tags;
+      }
       // In playlist mode a failed entry makes yt-dlp exit non-zero after the others succeeded.
       if (!files.length) {
         // Stopped by a signal is not a failure with a reason; anything else that exited non-zero is.

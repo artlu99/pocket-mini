@@ -13,14 +13,19 @@ This file is both the design summary and the manual. Not affiliated with InstaBo
 **YouTube → MP3.** Paste a link (or a bare video id), optionally switch on *whole playlist*, and
 Download. The card shows the title, a thumbnail, a progress bar with speed and time left, and
 Cancel while it runs. When it is done, each file is an inline player with a Save link, named after
-its video. Files stay on the server and are listed under the page, so one can be fetched again
+its video, with its tags on the row. Files stay on the server and are listed under the page, so one can be fetched again
 without downloading again. A link can also arrive through the clipboard icon in the field, through `/yt?url=…`
 (an iOS Shortcut that opens `…/yt?url=<Shortcut Input>`), or on Android through the share sheet.
 
 Each job: the link is checked (http(s), YouTube's own hosts, or a bare id) before yt-dlp sees it
 and is passed after `--`. Titles come from `yt-dlp -J`. Then
 `yt-dlp -x --audio-format mp3 --audio-quality 128K --embed-metadata --embed-thumbnail`, its
-progress lines read as they are printed, and events pushed at most four times a second. One yt-dlp
+progress lines read as they are printed, and events pushed at most four times a second. The last
+two flags are the standard way to tag an mp3: title, artist, album, year and genre go into its ID3
+tag (with an ID3v1 copy for old players), and the thumbnail in as the cover. When a job is done,
+each file's tag is read back from the mp3 and shown on its row as
+`Tagged: artist · album · year · genre · cover art`, so what a music app will display can be
+checked before saving. One yt-dlp
 at a time (`YTDLP_CONCURRENCY`), at most 20 waiting, and the same link while one is running
 returns that job. A live stream never ends, so it is refused rather than downloaded. Failures are
 worded for a person (bot check, age-restricted, private, unavailable, live, ffmpeg missing, no
@@ -97,7 +102,7 @@ instabox keys create --name pocket-mini --scope machines:read --scope machines:w
 | `deno task dev` | run with `--watch`, for working on it |
 | `deno task start` | run, the way launchd does |
 | `deno task check` | type-check everything |
-| `deno task test` | 51 tests. The yt-dlp ones use real yt-dlp and ffmpeg on media they generate, and are skipped without them |
+| `deno task test` | 54 tests. The yt-dlp ones use real yt-dlp and ffmpeg on media they generate, and are skipped without them |
 | `deno task css` | rebuild `static/app.css` after changing classes in `src/` |
 
 The process runs with a permission list, not `-A`: it may connect only to `api.instabox.sh`
@@ -128,7 +133,7 @@ src/index.tsx        wiring, boot, the hourly retention sweep
 src/app.ts           the Hono app: middleware, static files, mounting
 src/routes/          home.tsx, yt.tsx, ssh.tsx (pages), and their /api/ halves
 src/views/           JSX pages and the fragments htmx swaps in
-src/jobs/            store.ts (meta.json on disk), runner.ts (queue), ytdlp.ts (the two commands and what they say)
+src/jobs/            store.ts (meta.json on disk), runner.ts (queue), ytdlp.ts (the two commands and what they say), id3.ts (a tag read back)
 src/instabox/        client.ts (REST, from the OpenAPI document), mock.ts, warm.ts (the steps), leases.ts
 src/lib/             range.ts (byte ranges), http.ts (static files, fragments, Content-Disposition), clock.ts
 static/              app.css (built), htmx + its SSE extension, sw.js, manifest, icons
@@ -156,7 +161,7 @@ What has to hold before this is done, and where each line stands. ✓ done · �
 | # | Check | Status |
 | --- | --- | --- |
 | 1 | Pre-flight on the mini | ✗ |
-| 2 | Mock mode: all three pages render; the SSH page warms, resumes, starts, cools down | ✓ over HTTP and in 51 tests; not yet in a browser |
+| 2 | Mock mode: all three pages render; the SSH page warms, resumes, starts, cools down | ✓ over HTTP and in 54 tests; not yet in a browser |
 | 3 | Real YouTube: a short video, a long one, a Shorts link, a `youtu.be` link, a playlist, a video inside a playlist, a private one, an age-restricted one, a deleted one; watch speed, progress and file names | ◐ a Shorts link became a tagged 128K mp3 with the cover embedded; the bot check is worded. YouTube then began demanding sign-in from this address, so the other eight did not run |
 | 4 | Real instabox key: list; wake while running, while idle-paused, while cooling down; resume a hand-paused box; Stay awake; SSH command pasted into Termius or Blink | ◐ list, wake while running, wake while idle-paused (18.3 s from the tap to awake, 21 s to "ssh in now"), Stay awake, and the SSH command with the real `ssh` client (fingerprint checked, token revoked) are done. Not yet: wake while cooling down, resume, start, and Termius or Blink on a phone |
 | 5 | Phone: install on iOS and Android; kill the app and reopen (the recent list is still there); play inline; save a file; the Android share target; the iOS Shortcut | ✗ |
@@ -180,8 +185,9 @@ with "Save to Files", and inline `<audio>` plays in place.
 
 | Verified | How |
 | --- | --- |
-| Both tools end to end against the mock, the cross-site guard, byte-range serving, the share target, a `BASE_PATH` mount | 51 tests (`deno task test`) |
+| Both tools end to end against the mock, the cross-site guard, byte-range serving, the share target, a `BASE_PATH` mount | 54 tests (`deno task test`) |
 | The yt-dlp pipeline, its progress lines, a failure, a cancel | tests with real yt-dlp 2026.12.12 and ffmpeg on generated media |
+| The tags shown on a file | the real yt-dlp and ffmpeg, given a video described the way YouTube describes one: read back with a cover and without |
 | Real YouTube, one video | a Shorts link became a tagged 128K mp3, 213 s, with the cover embedded, served with byte ranges |
 | YouTube's bot check | the job ends in "YouTube is asking this server to prove it is not a bot…", with the raw line kept |
 | The real instabox API | list; the wake of an idle-paused box (18.3 s, instabox logging it as a `wake`, memory and processes kept); a wake on a running box (the exec ping answered in 1.8 s; a 30-minute stay-awake window); Stay awake; a 24-hour SSH token that logged in with the real `ssh` client, was listed and was revoked |
@@ -215,6 +221,9 @@ Not verified:
   (never YouTube's). It finds its JavaScript runtime (`deno`) on `PATH`, which launchd does not have,
   so the app puts its own deno's directory in front of yt-dlp's `PATH`. An ongoing live stream never
   ends, so a job refuses one before downloading.
+- **The mp3's tag changes shape with its cover.** With `--embed-thumbnail`, yt-dlp has ffmpeg
+  rewrite the file as ID3v2.3 (Latin-1 or UTF-16 text, a `TYER` year). With no thumbnail to embed,
+  it stays ID3v2.4 as ffmpeg first wrote it (UTF-8 text, a `TDRC` date). `id3.ts` reads both.
 - **instabox.** `resume` and `start` need an `Idempotency-Key` header; `wake`, `exec` and the lease do not.
   Taking a lease wakes an idle-paused box. The machine object does not list its leases, so Pocket Mini keeps
   its own record of the ones it took (`data/leases.json`).

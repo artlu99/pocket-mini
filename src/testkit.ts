@@ -82,6 +82,16 @@ export class FakeYtdlp implements YtdlpApi {
   }
 }
 
+/** An ID3v2.3 tag as ffmpeg writes one for short Latin-1 text, for an "mp3" a test makes itself. */
+export function id3(text: Record<string, string>): Uint8Array {
+  const frames = Object.entries(text).flatMap(([id, s]) => {
+    const body = [0, ...[...s].map((c) => c.charCodeAt(0)), 0];
+    return [...[...id].map((c) => c.charCodeAt(0)), 0, 0, 0, body.length, 0, 0, ...body];
+  });
+  const body = [...frames, 0, 0, 0];
+  return new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, 0, 0, 0, body.length, ...body]);
+}
+
 /** The whole app, wired the way index.tsx wires it, with an instant mock instabox and a fake yt-dlp. */
 export function testApp(
   opts: {

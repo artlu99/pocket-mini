@@ -1,6 +1,6 @@
 import { deepStrictEqual as eq } from "node:assert/strict";
 import { Runner } from "./runner.ts";
-import { type Job, JobStore } from "./store.ts";
+import { ACTIVE, type Job, JobStore } from "./store.ts";
 import { FakeYtdlp, until } from "../testkit.ts";
 import { KILLED, YtdlpError } from "./ytdlp.ts";
 
@@ -121,6 +121,28 @@ Deno.test("runner: queued, probing, downloading, converting, done, with a file n
   }
   eq(ticks.includes(50), true, "the progress tick reached the job");
   eq(ytdlp.calls, { probe: 1, download: 1, running: 0, mostRunning: 1 });
+});
+
+Deno.test("runner: a tag that cannot be read costs nothing: the download is still done", async () => {
+  const { store, runner, ytdlp } = await fresh();
+  // Unreadable to everyone but root, for whom this passes without proving anything.
+  const plain = ytdlp.script;
+  ytdlp.script = async (dir, url, playlist, onProgress) => {
+    const res = await plain(dir, url, playlist, onProgress);
+    await Deno.chmod(`${dir}/dQw4w9WgXcQ.mp3`, 0o000);
+    return res;
+  };
+  const job = await store.create(yt("dQw4w9WgXcQ"), false);
+  runner.enqueue(job);
+  await until(() => !ACTIVE.includes(store.get(job.id)!.status), "the job to end");
+
+  const done = store.get(job.id)!;
+  eq([done.status, done.error], ["done", undefined], "an error here would have deleted the mp3");
+  eq(
+    done.files,
+    [{ stem: "dQw4w9WgXcQ", name: "Warm Tone.mp3", size: 1234 }],
+    "the file is kept, without tags",
+  );
 });
 
 Deno.test("runner: a playlist gets numbered files named by title, and a failed entry does not fail the job", async () => {

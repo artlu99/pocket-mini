@@ -86,6 +86,9 @@ export function YtPage({
           </label>
           <button class="btn btn-primary" type="submit">Download</button>
         </div>
+        <p class="text-xs opacity-60">
+          Each mp3 is tagged from YouTube (title, artist, year, genre) and carries its cover art.
+        </p>
       </form>
 
       {job ? <JobBox base={base} job={job} /> : <div id="job"></div>}
@@ -186,6 +189,7 @@ export function JobBody({ base, job }: { base: string; job: Job }) {
               <div class="break-words text-sm font-medium">
                 {f.name.replace(/^\d{3} - /, "").replace(/\.mp3$/, "")}
               </div>
+              {f.tags && <div class="break-words text-xs opacity-60">Tagged: {f.tags}</div>}
               <audio
                 controls
                 preload="none"

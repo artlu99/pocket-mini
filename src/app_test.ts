@@ -1,7 +1,7 @@
 import { deepStrictEqual as eq, match, ok } from "node:assert/strict";
 import { init } from "./index.tsx";
 import { InstaboxError } from "./instabox/client.ts";
-import { delegate, FakeYtdlp, htmx, post, sse, testApp, until } from "./testkit.ts";
+import { delegate, FakeYtdlp, htmx, id3, post, sse, testApp, until } from "./testkit.ts";
 import { KILLED, YtdlpError } from "./jobs/ytdlp.ts";
 
 const yt = (id: string) => `https://www.youtube.com/watch?v=${id}`;
@@ -306,6 +306,27 @@ Deno.test("jobs: htmx gets the live region and an address to push; anything else
   eq(freed.status, 201, "a place freed up");
   await (await app3.request(`/api/yt/jobs/${jobId(freed)}/cancel`, { method: "POST", headers: htmx })).text();
   void deps3;
+});
+
+Deno.test("jobs: a finished file shows the tags read back from its own mp3", async () => {
+  const fake = new FakeYtdlp();
+  fake.script = async (dir, url, playlist, onProgress) => {
+    const res = await new FakeYtdlp().script(dir, url, playlist, onProgress);
+    const path = `${dir}/aaaaaaaaaaa.mp3`;
+    await Deno.writeFile(
+      path,
+      new Uint8Array([...id3({ TPE1: "Lab Singers", TYER: "2024" }), ...(await Deno.readFile(path))]),
+    );
+    return res;
+  };
+  const { app, deps } = testApp({ ytdlp: fake });
+  const id = jobId(await app.request("/api/yt/jobs", post("/api/yt/jobs", { url: yt("aaaaaaaaaaa") })));
+  await ended(deps, id);
+  eq(deps.store.get(id)!.files[0].tags, "Lab Singers · 2024");
+  ok((await (await app.request(`/yt?job=${id}`)).text()).includes("Tagged: Lab Singers · 2024"));
+  // Kept with the job, so it is still on the page after a restart.
+  const onDisk = JSON.parse(await Deno.readTextFile(`${deps.cfg.dataDir}/jobs/${id}/meta.json`));
+  eq(onDisk.files[0].tags, "Lab Singers · 2024");
 });
 
 Deno.test("jobs: progress streams as job events and ends with close", async () => {

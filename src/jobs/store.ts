@@ -24,6 +24,8 @@ export interface JobFile {
   stem: string;
   name: string;
   size: number;
+  /** Artist, album, year, genre and the cover, read back from the mp3's ID3 tag; one line for the page. */
+  tags?: string;
 }
 
 export interface JobProgress {
