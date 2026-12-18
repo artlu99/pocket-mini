@@ -137,7 +137,9 @@ export class Warmups {
 
   constructor(private onLease: (machineId: string, expiresAt: string) => void = () => {}) {}
 
-  get(id: string): WarmSession | undefined {
+  /** The session for a box, if there is one. Async so the Worker can proxy it. */
+  // deno-lint-ignore require-await -- async on purpose: the Worker's stand-in reaches over the wire
+  async get(id: string): Promise<WarmSession | undefined> {
     return this.#sessions.get(id);
   }
 

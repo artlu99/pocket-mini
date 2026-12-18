@@ -1,12 +1,24 @@
 # Pocket Mini
 
-One small Hono app on your own machine, reachable only over Tailscale, built for a phone.
-Two tools: **YouTube → MP3** (`/yt`) and **SSH warm-up** for an instabox box (`/ssh`).
+Your machine, from your phone, through Cloudflare. Two tools: **YouTube → MP3** (`/yt`) and
+**SSH warm-up** for an instabox box (`/ssh`).
 This file is both the design summary and the manual. Not affiliated with InstaBox.
+
+The app is split in two, both from one codebase:
+
+- **The Worker** (Cloudflare): the pages, the fragments, the static files — the public face,
+  stateless. Everything it does not know it asks the mini.
+- **The agent** (the Mac mini, `deno task mini`): the yt-dlp pipeline, the queue, the mp3s, the
+  instabox client, the lease book — all state, behind a bearer token, reached through a
+  Cloudflare Tunnel. It serves no pages.
+
+`deno task dev` still runs the whole app as one process for working on views; the split is
+exercised end to end in `src/split_test.ts`.
 
 - Runtime: Deno 2.9 or later. No build step for the app, no Node anywhere.
 - Dependencies: `hono`. Tailwind 4 and daisyUI 5 build the one stylesheet (`deno task css`), and the result is committed.
 - Outside tools: `yt-dlp` and `ffmpeg`.
+- Deployment: the `cf` CLI (builds the Worker with `deno task worker`, deploys with `cf deploy --prebuilt`).
 
 ## The two tools
 
@@ -77,36 +89,44 @@ instabox keys create --name pocket-mini --scope machines:read --scope machines:w
 
 ## On the Mac mini
 
-1. Pre-flight: `brew install deno yt-dlp ffmpeg` (`deno` explicitly, so `brew autoremove` can
-   never take it from yt-dlp), then `command -v deno yt-dlp ffmpeg`. Keep yt-dlp fresh with
+1. Pre-flight: `brew install deno yt-dlp ffmpeg cloudflared` (`deno` explicitly, so `brew autoremove` can
+   never take it from yt-dlp), then `command -v deno yt-dlp ffmpeg cloudflared`. Keep yt-dlp fresh with
    `brew autoupdate`, because YouTube breaks old versions. The mini must not sleep
    (`sudo pmset -a sleep 0 disksleep 0`).
-2. Publish it on the tailnet, never `funnel`:
-   `tailscale serve --bg --https=443 http://127.0.0.1:3000`.
-   The app has no login of its own: anyone who can open the page can wake a box or mint an SSH
-   token into it, so the tailnet is the only door, and it should be one you alone are on.
-   HTTPS is not optional: the service worker and installing need it. If 443 is taken on the mini,
-   use `--https=8443`, or mount the app under a prefix with `BASE_PATH`.
-3. Install it as a LaunchAgent, which fills in every absolute path for you:
-   `./scripts/install.sh`. It runs while you are logged in and comes back after a crash or a
-   reboot. Stop it with `launchctl bootout gui/$UID/dev.pocket-mini.app`.
-   With FileVault on and nobody logging in after a reboot, a LaunchDaemon in `/Library/LaunchDaemons`
-   with `UserName` set runs from boot instead (sudo, once).
-4. On the phone: connect Tailscale, open `https://<mini>.<tailnet>.ts.net`, Add to Home Screen.
-   For the iOS Shortcut, make one that opens `<that URL>/yt?url=<Shortcut Input>`.
+2. Put the agent's token in `.env` (`MINI_TOKEN`, generate with `openssl rand -hex 32`) and install
+   the agent as a LaunchAgent: `./scripts/install.sh`. It runs the headless agent (`src/agent.tsx`),
+   which listens on `127.0.0.1:$PORT` and answers only requests carrying the token. It comes back
+   after a crash or a reboot. Stop it with `launchctl bootout gui/$UID/dev.pocket-mini.app`.
+3. Give it a public door: `cloudflared tunnel create pocket-mini`, route a hostname such as
+   `mini.<your-domain>` to `http://127.0.0.1:$PORT`, and run the tunnel (`cloudflared tunnel run`,
+   or `cloudflared service install`). Lock the door with a Cloudflare Access **service-token**
+   policy on that hostname, so only the Worker's identity may enter.
+4. Publish the front: `deno task worker` builds `.cloudflare/output/v1`, then
+   `cf deploy --prebuilt --secrets-file worker.secrets.env` (that file holds `MINI_TOKEN`, and is
+   gitignored). Set the Worker's `MINI_URL` first: `MINI_URL=https://mini.<your-domain> deno task worker`.
+5. Put Cloudflare Access (an email allowlist) in front of the Worker's hostname — that is the login.
+6. On the phone: open the Worker's URL, Add to Home Screen. For the iOS Shortcut, make one that
+   opens `<worker-url>/yt?url=<Shortcut Input>`.
+7. For debugging, the old door still works: `tailscale serve --bg --https=443
+   http://127.0.0.1:$PORT` — but that page is the agent now, which has none.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `deno task dev` | run with `--watch`, for working on it |
-| `deno task start` | run, the way launchd does |
+| `deno task start` | run, the way launchd used to |
+| `deno task mini` | run the headless agent, the way launchd does now (needs `MINI_TOKEN`) |
+| `deno task worker` | build the Cloudflare Worker into `.cloudflare/output/v1` (`MINI_URL` from the environment) |
 | `deno task check` | type-check everything |
-| `deno task test` | 54 tests. The yt-dlp ones use real yt-dlp and ffmpeg on media they generate, and are skipped without them |
+| `deno task test` | 63 tests. The yt-dlp ones use real yt-dlp and ffmpeg on media they generate, and are skipped without them |
 | `deno task css` | rebuild `static/app.css` after changing classes in `src/` |
 
-The process runs with a permission list, not `-A`: it may connect only to `api.instabox.sh`
-and `127.0.0.1`, run only yt-dlp, and touch only its own directory.
+Deploying the front: `cf deploy --prebuilt --secrets-file worker.secrets.env` (see *On the Mac mini*).
+
+The agent process runs with a permission list, not `-A`: it may connect only to
+`api.instabox.sh` and `127.0.0.1`, run only yt-dlp, and touch only its own directory. The
+Worker is built with `deno bundle` and holds no secret but its own copy of `MINI_TOKEN`.
 
 ## Configuration
 
@@ -125,34 +145,50 @@ All by environment, or in `.env` (values only: no inline comments).
 | `YT_EXTRA_HOSTS` | none | more video hosts, comma-separated |
 | `JOB_TTL_HOURS`, `MAX_DISK_MB` | `48`, `2048` | retention: by age first, then the oldest until it fits |
 | `YTDLP_CONCURRENCY` | `1` | yt-dlp processes at once |
+| `MINI_TOKEN` | none | the agent's bearer token; required by `deno task mini` |
+| `WARM_TICK_MINUTES` | `0` | minutes between warming passes; `0` keeps warming off |
+| `WARM_BOXES` | none | boxes the warming tick keeps awake, comma-separated ids |
 
 ## Layout
 
 ```
-src/index.tsx        wiring, boot, the hourly retention sweep
-src/app.ts           the Hono app: middleware, static files, mounting
+src/index.tsx        the one-process app: wiring, boot, the hourly retention sweep
+src/agent.tsx        the headless agent: the JSON surface over local state, bearer-gated
+src/miniapi.ts       the Worker's stand-ins for local objects: Deps over HTTP
+src/app.ts           the Hono app: middleware, static files, mounting; `Deps` and their plugs
 src/routes/          home.tsx, yt.tsx, ssh.tsx (pages), and their /api/ halves
 src/views/           JSX pages and the fragments htmx swaps in
 src/jobs/            store.ts (meta.json on disk), runner.ts (queue), ytdlp.ts (the two commands and what they say), id3.ts (a tag read back)
-src/instabox/        client.ts (REST, from the OpenAPI document), mock.ts, warm.ts (the steps), leases.ts
+src/instabox/        client.ts (REST, from the OpenAPI document), mock.ts, warm.ts (the steps), leases.ts, tick.ts (the warming timer)
 src/lib/             range.ts (byte ranges), http.ts (static files, fragments, Content-Disposition), clock.ts
+src/testkit.ts       the shared harness: testApp(), post(), until(), sse()
+src/split_test.ts    the split end to end: Worker-shaped Deps against the in-process agent
+worker/index.tsx     the Cloudflare Worker's entry: proxied Deps, the asset store, nothing else
 static/              app.css (built), htmx + its SSE extension, sw.js, manifest, icons
 css/                 the stylesheet's source and its own deno.json, so Tailwind stays out of the app's dependencies
-launchd/, scripts/   the LaunchAgent template, its installer, the icon generator
+launchd/, scripts/   the LaunchAgent template, its installer, the Worker build script
 ```
 
 ## How it stays small and safe
 
 - htmx swaps fragments; progress arrives as server-sent events, at most four a second.
   A stream ends with a `close` event, which makes the htmx extension drop it for good.
-- Tailscale is the login. On top of that, every `/api/` route refuses `Sec-Fetch-Site: cross-site`,
-  so another site cannot make the phone's browser wake a box or start a download.
-- The link is checked against the YouTube hosts before yt-dlp sees it, and is passed after `--`.
-  Only http(s): yt-dlp itself refuses `file://`, and the app never passes the flag that allows it.
+- Three doors, each narrower than the one behind it. The Worker is behind Cloudflare Access
+  (an email allowlist). The tunnel hostname accepts only the Worker's Access service token.
+  The agent accepts only the shared `MINI_TOKEN`. On top of that, every `/api/` route refuses
+  `Sec-Fetch-Site: cross-site`, so another site cannot make the phone's browser wake a box or
+  start a download.
+- The link is checked against the YouTube hosts twice: on the Worker before it travels, and on
+  the mini before yt-dlp sees it — one part must never trust the other blindly. It is passed
+  after `--`. Only http(s): yt-dlp itself refuses `file://`, and the app never passes the flag
+  that allows it.
 - A download is served only by its position in the job's own list of files: no request can name a path.
-- The instabox key needs `machines:read` and `machines:write`, nothing else, and lives only in `.env`.
-- Everything is kept under `DATA_DIR`: finished jobs for 48 hours, then the oldest until the mp3s
-  fit 2 GB. The sweep runs at boot and every hour.
+- The instabox key needs `machines:read` and `machines:write`, nothing else, and lives only in
+  the mini's `.env` — a compromised Worker never sees it.
+- Everything is kept under `DATA_DIR` on the mini: finished jobs for 48 hours, then the oldest
+  until the mp3s fit 2 GB. The sweep runs at boot and every hour.
+- The mini has no outbound internet of its own that matters: its Deno allow-list reaches only
+  `api.instabox.sh` and its own loopback; the door is a Tunnel, which dials out, never `funnel`.
 
 ## Test plan
 
@@ -161,7 +197,7 @@ What has to hold before this is done, and where each line stands. ✓ done · �
 | # | Check | Status |
 | --- | --- | --- |
 | 1 | Pre-flight on the mini | ✗ |
-| 2 | Mock mode: all three pages render; the SSH page warms, resumes, starts, cools down | ✓ over HTTP and in 54 tests; not yet in a browser |
+| 2 | Mock mode: all three pages render; the SSH page warms, resumes, starts, cools down | ✓ over HTTP and in 63 tests; not yet in a browser |
 | 3 | Real YouTube: a short video, a long one, a Shorts link, a `youtu.be` link, a playlist, a video inside a playlist, a private one, an age-restricted one, a deleted one; watch speed, progress and file names | ◐ a Shorts link became a tagged 128K mp3 with the cover embedded; the bot check is worded. YouTube then began demanding sign-in from this address, so the other eight did not run |
 | 4 | Real instabox key: list; wake while running, while idle-paused, while cooling down; resume a hand-paused box; Stay awake; SSH command pasted into Termius or Blink | ◐ list, wake while running, wake while idle-paused (18.3 s from the tap to awake, 21 s to "ssh in now"), Stay awake, and the SSH command with the real `ssh` client (fingerprint checked, token revoked) are done. Not yet: wake while cooling down, resume, start, and Termius or Blink on a phone |
 | 5 | Phone: install on iOS and Android; kill the app and reopen (the recent list is still there); play inline; save a file; the Android share target; the iOS Shortcut | ✗ |
@@ -185,7 +221,8 @@ with "Save to Files", and inline `<audio>` plays in place.
 
 | Verified | How |
 | --- | --- |
-| Both tools end to end against the mock, the cross-site guard, byte-range serving, the share target, a `BASE_PATH` mount | 54 tests (`deno task test`) |
+| Both tools end to end against the mock, the cross-site guard, byte-range serving, the share target, a `BASE_PATH` mount | 63 tests (`deno task test`) |
+| The split, end to end: the shared routes on Worker-shaped `Deps`, every job and instabox call carried to the agent over HTTP, the streams passed through, the mp3s and their byte ranges, the lease badge arriving late but arriving | `src/split_test.ts`, in-process, no Cloudflare needed |
 | The yt-dlp pipeline, its progress lines, a failure, a cancel | tests with real yt-dlp 2026.12.12 and ffmpeg on generated media |
 | The tags shown on a file | the real yt-dlp and ffmpeg, given a video described the way YouTube describes one: read back with a cover and without |
 | Real YouTube, one video | a Shorts link became a tagged 128K mp3, 213 s, with the cover embedded, served with byte ranges |

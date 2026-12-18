@@ -9,7 +9,7 @@ import type { AppEnv } from "../app.ts";
 import { JobBody, JobBox, Recent, YtPage } from "../views/yt.tsx";
 import { Notice } from "../views/ui.tsx";
 
-const recent = (c: Context<AppEnv>) => c.var.store.done().slice(0, 20);
+const recent = async (c: Context<AppEnv>) => (await c.var.store.done()).slice(0, 20);
 
 type Outcome = { job: Job; status: 200 | 201 } | { refuse: string };
 
@@ -26,9 +26,9 @@ async function startJob(
       refuse: "That is not a YouTube link, or an 11-character video id.",
     };
   }
-  const running = store.active(url);
+  const running = await store.active(url);
   if (running) return { job: running, status: 200 };
-  if (store.all().filter((j) => j.status === "queued").length >= MAX_WAITING) {
+  if ((await store.all()).filter((j) => j.status === "queued").length >= MAX_WAITING) {
     return {
       refuse: `Too many downloads are already waiting (at most ${MAX_WAITING}).`,
     };
@@ -51,7 +51,7 @@ function jobFragment(
 }
 
 /** audio/mpeg with byte ranges: iOS's player opens every file with `Range: bytes=0-1`. */
-async function sendMp3(
+export async function sendMp3(
   c: Context<AppEnv>,
   path: string,
   name: string,
@@ -91,10 +91,10 @@ async function sendMp3(
 }
 
 export const yt = new Hono<AppEnv>()
-  .get("/", (c) => {
+  .get("/", async (c) => {
     const { cfg, store } = c.var;
     const url = c.req.query("url") ?? "";
-    const job = c.req.query("job") ? store.get(c.req.query("job")!) : undefined;
+    const job = c.req.query("job") ? await store.get(c.req.query("job")!) : undefined;
     // `?url=` (the iOS Shortcut) submits by itself, but only for a link we would accept.
     const prefill = url && !job && parseYtUrl(url, cfg.ytExtraHosts) ? url : "";
     return c.html(
@@ -104,14 +104,14 @@ export const yt = new Hono<AppEnv>()
           prefill={prefill}
           job={job}
           error={c.req.query("err")}
-          recent={recent(c)}
+          recent={await recent(c)}
         />,
       ),
     );
   })
   .get(
     "/recent",
-    (c) => fragment(<Recent base={c.var.cfg.basePath} jobs={recent(c)} />),
+    async (c) => fragment(<Recent base={c.var.cfg.basePath} jobs={await recent(c)} />),
   )
   // Android's share sheet posts the shared link here as multipart form data.
   .post("/share", async (c) => {
@@ -126,10 +126,12 @@ export const yt = new Hono<AppEnv>()
       : `${c.var.cfg.basePath}/yt?job=${outcome.job.id}`;
     return c.redirect(to, 303);
   })
-  .get("/files/:job/:n", (c) => {
+  .get("/files/:job/:n", async (c) => {
+    // A server-less deployment streams this from the mini's agent instead of the local disk.
+    if (c.var.io?.jobFile) return c.var.io.jobFile(c);
     const key = c.req.param("n");
     // Only a file the job recorded, by its position in that list: nothing here can name a path.
-    const job = /^(0|[1-9]\d{0,2})$/.test(key) ? c.var.store.get(c.req.param("job")) : undefined;
+    const job = /^(0|[1-9]\d{0,2})$/.test(key) ? await c.var.store.get(c.req.param("job")) : undefined;
     const file = job?.files[Number(key)];
     if (!job || !file) return c.text("Not found", 404);
     return sendMp3(
@@ -167,6 +169,8 @@ export const ytApi = new Hono<AppEnv>()
   // Progress as `job` events, at most four a second and only when something changed. The last one
   // is followed by `close`, which makes htmx's SSE extension drop the connection for good.
   .get("/yt/jobs/:id/events", (c) => {
+    // A server-less deployment passes the mini's stream through instead of polling local state.
+    if (c.var.io?.jobEvents) return c.var.io.jobEvents(c);
     const { store, cfg } = c.var;
     const id = c.req.param("id");
     return streamSSE(c, async (stream) => {
@@ -176,7 +180,7 @@ export const ytApi = new Hono<AppEnv>()
         open = false;
       });
       while (open) {
-        const job = store.get(id);
+        const job = await store.get(id);
         if (!job) return;
         if (job.updatedAt !== sent) {
           sent = job.updatedAt;

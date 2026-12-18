@@ -101,7 +101,7 @@ export function testApp(
     concurrency?: number;
     dataDir?: string;
   } = {},
-): { app: ReturnType<typeof createApp>; deps: Deps; dataDir: string } {
+): { app: ReturnType<typeof createApp>; deps: Deps; store: JobStore; dataDir: string } {
   const dataDir = opts.dataDir ?? Deno.makeTempDirSync();
   const cfg: Config = { ...loadConfig({}), ...opts.cfg, dataDir };
   const store = new JobStore(dataDir);
@@ -115,7 +115,7 @@ export function testApp(
     leases,
     staticRoot,
   };
-  return { app: createApp(deps), deps, dataDir };
+  return { app: createApp(deps), deps, store, dataDir };
 }
 
 const htmxHeaders = { "hx-request": "true", "sec-fetch-site": "same-origin" };

@@ -75,6 +75,45 @@ export interface Instabox {
 export const LEASE_ID = "pocket-mini";
 export const LEASE_SECONDS = 30 * 60;
 
+/** instabox ids look like `m_…`. Anything else is refused before it can become part of a path. */
+export const isMachineId = (id: string): boolean => /^[a-z0-9_]{3,64}$/.test(id);
+
+/** An InstaboxError as JSON, so it can travel to the Worker and be rethrown there. */
+export function instaboxErrorBody(e: unknown): {
+  status: number;
+  body: { error: { code: string; message: string; retryAfterSeconds?: number } };
+} {
+  if (e instanceof InstaboxError) {
+    return {
+      status: e.status >= 400 ? e.status : 502,
+      body: {
+        error: {
+          code: e.code,
+          message: e.message,
+          ...(e.retryAfterSeconds !== undefined ? { retryAfterSeconds: e.retryAfterSeconds } : {}),
+        },
+      },
+    };
+  }
+  return {
+    status: 500,
+    body: { error: { code: "internal", message: e instanceof Error ? e.message : String(e) } },
+  };
+}
+
+/** The other end of `instaboxErrorBody`: rebuild the error from an agent response. */
+export function instaboxErrorFromBody(
+  body: { error?: { code?: string; message?: string; retryAfterSeconds?: number } } | null,
+  status: number,
+): InstaboxError {
+  return new InstaboxError(
+    body?.error?.message ?? `${status}`,
+    body?.error?.code ?? "http_error",
+    status,
+    body?.error?.retryAfterSeconds,
+  );
+}
+
 const idempotencyKey = () => crypto.randomUUID();
 
 export class HttpInstabox implements Instabox {

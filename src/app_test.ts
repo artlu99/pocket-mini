@@ -16,11 +16,13 @@ const plainPost = (path: string, fields: Record<string, string>, headers: Record
   });
 
 async function ended(
-  deps: { store: { get(id: string): { status: string } | undefined } },
+  deps: {
+    store: { get(id: string): { status: string } | undefined | Promise<{ status: string } | undefined> };
+  },
   id: string,
 ): Promise<void> {
-  await until(() => {
-    const job = deps.store.get(id);
+  await until(async () => {
+    const job = await deps.store.get(id);
     return job !== undefined && !ACTIVE.includes(job.status);
   }, `job ${id} to end`);
 }
@@ -159,7 +161,7 @@ Deno.test("guard: a request another site made the browser send is refused", asyn
   const hanging = new FakeYtdlp();
   hanging.script = (_dir, _url, _pl, _on, signal) =>
     new Promise((resolve) => signal?.addEventListener("abort", () => resolve(KILLED)));
-  const { app, deps } = testApp({ ytdlp: hanging });
+  const { app, deps, store } = testApp({ ytdlp: hanging });
   const cross = { "sec-fetch-site": "cross-site" };
   const cases: [string, RequestInit][] = [
     ["/api/yt/jobs", {
@@ -179,7 +181,7 @@ Deno.test("guard: a request another site made the browser send is refused", asyn
     eq(res.status, 403, `${init.method} ${path}`);
     await res.text();
   }
-  eq(deps.store.all().length, 0, "no download was started");
+  eq(store.all().length, 0, "no download was started");
   eq(deps.leases.active("m_dev"), undefined, "nothing was woken or held");
   eq(
     (await (deps.instabox as unknown as { get(id: string): Promise<{ state: string }> }).get("m_build"))
@@ -201,13 +203,13 @@ Deno.test("guard: a request another site made the browser send is refused", asyn
     expected = 200;
     await res.text();
   }
-  eq(deps.store.all().length, 1, "all four were the same link, so one job");
+  eq(store.all().length, 1, "all four were the same link, so one job");
   const page = await app.request("/yt", { headers: cross });
   eq(page.status, 200, "reading a page is harmless");
 });
 
 Deno.test("jobs: htmx gets the live region and an address to push; anything else gets JSON", async () => {
-  const { app, deps } = testApp();
+  const { app, deps, store } = testApp();
   const res = await app.request(
     "/api/yt/jobs",
     post("/api/yt/jobs", { url: "https://youtu.be/dQw4w9WgXcQ", playlist: "1" }),
@@ -224,7 +226,7 @@ Deno.test("jobs: htmx gets the live region and an address to push; anything else
   match(html, /badge-(ghost|info|warning)">(Queued|Looking up|Downloading|Converting to mp3)<\/span>/);
   match(html, /hx-post="\/api\/yt\/jobs\/[0-9a-f]{12}\/cancel"[^>]*>\s*<button[^>]*>Cancel</);
   await ended(deps, jobId(res));
-  eq(deps.store.get(jobId(res))!.playlist, true);
+  eq((await store.get(jobId(res)))!.playlist, true);
 
   // The same link while it runs is the same job, never a second download.
   const slow = new FakeYtdlp();
@@ -254,7 +256,7 @@ Deno.test("jobs: htmx gets the live region and an address to push; anything else
   eq(Object.keys(await json.json()).sort(), ["id", "status"]);
   await ended(
     deps,
-    (deps.store.active(yt("bbbbbbbbbbb")) ?? deps.store.all().find((j) => j.url === yt("bbbbbbbbbbb")))!.id,
+    (store.active(yt("bbbbbbbbbbb")) ?? store.all().find((j) => j.url === yt("bbbbbbbbbbb")))!.id,
   );
 
   const why = "That is not a YouTube link, or an 11-character video id.";
@@ -276,7 +278,7 @@ Deno.test("jobs: htmx gets the live region and an address to push; anything else
     ok(text.includes('<div id="job">') && text.includes(why), JSON.stringify(url));
     ok(asFragment.headers.get("HX-Push-Url") === null, "and the address does not move");
   }
-  eq(deps.store.all().length, 2, "nothing was started for any of them");
+  eq(store.all().length, 2, "nothing was started for any of them");
 
   // A tenth of the waiting limit is plenty here; the limit itself is the store's.
   const { MAX_WAITING } = await import("./jobs/store.ts");
@@ -319,10 +321,10 @@ Deno.test("jobs: a finished file shows the tags read back from its own mp3", asy
     );
     return res;
   };
-  const { app, deps } = testApp({ ytdlp: fake });
+  const { app, deps, store } = testApp({ ytdlp: fake });
   const id = jobId(await app.request("/api/yt/jobs", post("/api/yt/jobs", { url: yt("aaaaaaaaaaa") })));
   await ended(deps, id);
-  eq(deps.store.get(id)!.files[0].tags, "Lab Singers · 2024");
+  eq((await store.get(id))!.files[0].tags, "Lab Singers · 2024");
   ok((await (await app.request(`/yt?job=${id}`)).text()).includes("Tagged: Lab Singers · 2024"));
   // Kept with the job, so it is still on the page after a restart.
   const onDisk = JSON.parse(await Deno.readTextFile(`${deps.cfg.dataDir}/jobs/${id}/meta.json`));
@@ -343,7 +345,7 @@ Deno.test("jobs: progress streams as job events and ends with close", async () =
   };
   const { app, deps } = testApp({ ytdlp: fake });
   const id = jobId(await app.request("/api/yt/jobs", post("/api/yt/jobs", { url: yt("aaaaaaaaaaa") })));
-  await until(() => deps.store.get(id)?.status === "downloading", "the download to start");
+  await until(async () => (await deps.store.get(id))?.status === "downloading", "the download to start");
 
   const frames = await sse(await app.request(`/api/yt/jobs/${id}/events`));
   eq(frames[0][0], "job");
@@ -408,7 +410,7 @@ Deno.test("jobs: cancel from the page, and a failure shows its reason with a way
       signal?.addEventListener("abort", () => resolve(KILLED));
       setTimeout(() => resolve({ code: 0, signal: null, stderr: "" }), 30_000);
     });
-  const { app, deps } = testApp({ ytdlp: fake });
+  const { app, store } = testApp({ ytdlp: fake });
   const id = jobId(await app.request("/api/yt/jobs", post("/api/yt/jobs", { url: yt("aaaaaaaaaaa") })));
   await until(() => fake.calls.running === 1, "the download to start");
   const res = await app.request(`/api/yt/jobs/${id}/cancel`, { method: "POST", headers: htmx });
@@ -417,7 +419,7 @@ Deno.test("jobs: cancel from the page, and a failure shows its reason with a way
   ok(html.startsWith('<div id="job">') && !html.includes("sse-connect"), "a finished region: no stream");
   ok(html.includes("Cancelled") && html.includes("Try again"));
   ok(html.includes(`name="url" value="${yt("aaaaaaaaaaa")}"`), "the form carries the same link");
-  eq(deps.store.get(id)!.status, "cancelled");
+  eq((await store.get(id))!.status, "cancelled");
 
   // Try again is the same form as the first time.
   const retryId = jobId(await app.request("/api/yt/jobs", post("/api/yt/jobs", { url: yt("aaaaaaaaaaa") })));
@@ -441,14 +443,14 @@ Deno.test("jobs: cancel from the page, and a failure shows its reason with a way
 });
 
 Deno.test("media: audio/mpeg with byte ranges, only for a file the job recorded", async () => {
-  const { app, deps } = testApp();
-  const job = await deps.store.create(yt("aaaaaaaaaaa"), false);
+  const { app, store } = testApp();
+  const job = await store.create(yt("aaaaaaaaaaa"), false);
   await Deno.writeFile(
-    `${deps.store.dir(job)}/aaaaaaaaaaa.mp3`,
+    `${store.dir(job)}/aaaaaaaaaaa.mp3`,
     Uint8Array.from({ length: 100 }, (_, i) => i),
   );
-  await Deno.writeTextFile(`${deps.store.dir(job)}/secret.txt`, "not a download");
-  deps.store.update(job.id, {
+  await Deno.writeTextFile(`${store.dir(job)}/secret.txt`, "not a download");
+  store.update(job.id, {
     status: "done",
     files: [{ stem: "aaaaaaaaaaa", name: "Töne — test.mp3", size: 100 }],
   });
@@ -519,7 +521,7 @@ Deno.test("media: audio/mpeg with byte ranges, only for a file the job recorded"
 });
 
 Deno.test("share: the Android share target and the iOS Shortcut", async () => {
-  const { app, deps } = testApp();
+  const { app, store } = testApp();
   const form = new FormData();
   form.set("url", "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
   form.set("title", "Shared from the app");
@@ -528,7 +530,7 @@ Deno.test("share: the Android share target and the iOS Shortcut", async () => {
   eq(res.status, 303, "a redirect, so a refresh does not post again");
   const location = res.headers.get("location")!;
   match(location, /^\/yt\?job=[0-9a-f]{12}$/);
-  eq(deps.store.get(location.slice(-12))!.url, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  eq((await store.get(location.slice(-12)))!.url, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
   const page = await app.request(location);
   eq(page.status, 200);
   ok((await page.text()).includes("Warm Tone"), "landed on the job");

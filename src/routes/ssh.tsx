@@ -2,17 +2,17 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { Context } from "hono";
 import type { Machine } from "../instabox/client.ts";
-import { LEASE_SECONDS } from "../instabox/client.ts";
+import { isMachineId, LEASE_SECONDS } from "../instabox/client.ts";
 import { describeError } from "../instabox/warm.ts";
 import { fragment, render } from "../lib/http.ts";
 import type { AppEnv } from "../app.ts";
 import { ActionPanel, BoxList, LogLine, SshCommand, SshPage } from "../views/ssh.tsx";
 import { Notice } from "../views/ui.tsx";
 
-/** instabox ids look like `m_…`. Anything else is a 404 here, before it can become part of an API path. */
+/** A refusal for anything that is not an instabox id, before it can become part of an API path. */
 function machineId(c: Context<AppEnv>): string | null {
   const id = c.req.param("id") ?? "";
-  return /^[a-z0-9_]{3,64}$/.test(id) ? id : null;
+  return isMachineId(id) ? id : null;
 }
 
 /** The boxes and which of them Pocket Mini holds awake; an instabox failure becomes the page's notice. */
@@ -48,7 +48,8 @@ async function begin(
   if (!id) return c.text("Not found", 404);
   try {
     const m = await instabox.get(id);
-    warmups.start(instabox, id, { revive, leaseSeconds: LEASE_SECONDS });
+    // Held until the mini has the session: the stream that follows must find it.
+    await warmups.start(instabox, id, { revive, leaseSeconds: LEASE_SECONDS });
     return await fragment(
       <ActionPanel base={cfg.basePath} id={id} title={`${verb} ${m.name}`} />,
     );
@@ -69,10 +70,13 @@ export const ssh = new Hono<AppEnv>()
 
 /** The half behind the cross-site guard: mounted under /api/. */
 export const sshApi = new Hono<AppEnv>()
-  .get("/ssh/boxes/:id/events", (c) => {
-    const session = c.var.warmups.get(c.req.param("id"));
+  .get("/ssh/boxes/:id/events", async (c) => {
+    // A server-less deployment passes the mini's stream through instead of polling local state.
+    if (c.var.io?.warmEvents) return await c.var.io.warmEvents(c);
+    const id = c.req.param("id");
+    const first = await c.var.warmups.get(id);
     // Nothing to stream (no `204` would make EventSource retry forever).
-    if (!session) return new Response(null, { status: 204 });
+    if (!first) return new Response(null, { status: 204 });
     return streamSSE(c, async (stream) => {
       let shown = 0;
       let open = true;
@@ -80,7 +84,10 @@ export const sshApi = new Hono<AppEnv>()
         open = false;
       });
       while (open) {
-        // Replay first: someone joining late sees the steps from the beginning.
+        // Re-read each turn: on the Worker this is a snapshot the proxy fetched just now. Replay
+        // first: someone joining late sees the steps from the beginning.
+        const session = await c.var.warmups.get(id);
+        if (!session) return;
         while (shown < session.lines.length) {
           const line = session.lines[shown++];
           await stream.writeSSE({

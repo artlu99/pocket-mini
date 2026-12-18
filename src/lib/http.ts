@@ -55,6 +55,14 @@ const MIME: Record<string, string> = {
   ".svg": "image/svg+xml",
 };
 
+/** `rel` narrowed to a safe relative path: no way up, no empty segment, no backslash or control character. Null otherwise. */
+export function safeRel(rel: string): string | null {
+  const parts = rel.split("/");
+  if (parts.some((p) => p === "" || p === "." || p === "..")) return null;
+  // deno-lint-ignore no-control-regex -- NUL and its kin reach the handler as %00
+  return /[\u0000-\u001f\\]/.test(rel) ? null : rel;
+}
+
 /** Serve a file under `root` by its relative path, refusing anything that would escape the directory. */
 export async function serveFile(
   c: Context,
@@ -62,11 +70,7 @@ export async function serveFile(
   rel: string,
   opts: { cache?: string } = {},
 ): Promise<Response> {
-  const parts = rel.split("/");
-  // No way up, no empty segment, no backslash or control character: `rel` can only name something inside `root`.
-  if (parts.some((p) => p === "" || p === "." || p === "..")) return c.text("Not found", 404);
-  // deno-lint-ignore no-control-regex -- NUL and its kin reach the handler as %00
-  if (/[\u0000-\u001f\\]/.test(rel)) return c.text("Not found", 404);
+  if (safeRel(rel) === null) return c.text("Not found", 404);
   let stat: Deno.FileInfo;
   try {
     stat = await Deno.stat(`${root}/${rel}`);

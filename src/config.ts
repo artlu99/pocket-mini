@@ -17,6 +17,12 @@ export interface Config {
   jobTtlHours: number;
   maxDiskMb: number;
   ytdlpConcurrency: number;
+  /** Shared secret for the headless agent (`deno task mini`); the Worker authenticates with it. */
+  miniToken: string;
+  /** Minutes between warming checks; 0 (the default) disables the warming tick. */
+  warmTickMinutes: number;
+  /** Boxes the warming tick keeps awake. Empty: nothing is warmed. */
+  warmBoxes: string[];
 }
 
 type Env = Record<string, string | undefined>;
@@ -50,5 +56,8 @@ export function loadConfig(env: Env = Deno.env.toObject()): Config {
     jobTtlHours: num("JOB_TTL_HOURS", 48),
     maxDiskMb: num("MAX_DISK_MB", 2048),
     ytdlpConcurrency: Math.max(1, num("YTDLP_CONCURRENCY", 1)),
+    miniToken: env.MINI_TOKEN ?? "",
+    warmTickMinutes: num("WARM_TICK_MINUTES", 0),
+    warmBoxes: (env.WARM_BOXES ?? "").split(",").map((h) => h.trim()).filter(Boolean),
   };
 }

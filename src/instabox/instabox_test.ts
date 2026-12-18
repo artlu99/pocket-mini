@@ -211,7 +211,7 @@ Deno.test("Warmups: one warm-up per box, replayed from the start for whoever joi
   eq(s.done, false);
   await s.finished;
   eq(s.done, true);
-  eq(warmups.get("m_build"), s);
+  eq(await warmups.get("m_build"), s);
   eq(texts(s.lines).at(-1)!.endsWith("ssh in now."), true);
   eq(held.length, 1);
   eq(held[0][0], "m_build");

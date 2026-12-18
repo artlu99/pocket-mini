@@ -29,6 +29,15 @@ export class LeaseBook {
     return until !== undefined && until > Date.now() ? new Date(until).toISOString() : undefined;
   }
 
+  /** Every lease still in force, as `{id: until}`. The agent serves this to the Worker. */
+  entries(): Record<string, string> {
+    const held: Record<string, string> = {};
+    for (const [id, until] of this.#until) {
+      if (until > Date.now()) held[id] = new Date(until).toISOString();
+    }
+    return held;
+  }
+
   set(id: string, expiresAt: string): void {
     this.#until.set(id, Date.parse(expiresAt));
     this.#save();

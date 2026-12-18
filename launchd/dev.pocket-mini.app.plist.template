@@ -20,7 +20,7 @@
     <string>--allow-write=__APP__</string>
     <string>--allow-net=api.instabox.sh,127.0.0.1</string>
     <string>--allow-run=__YTDLP__</string>
-    <string>__APP__/src/index.tsx</string>
+    <string>__APP__/src/agent.tsx</string>
   </array>
 
   <key>WorkingDirectory</key>

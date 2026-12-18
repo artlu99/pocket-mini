@@ -1,25 +1,64 @@
 import { Hono } from "hono";
+import type { Context } from "hono";
 import type { Config } from "./config.ts";
 import type { Instabox } from "./instabox/client.ts";
-import type { LeaseBook } from "./instabox/leases.ts";
-import type { Warmups } from "./instabox/warm.ts";
-import type { Runner } from "./jobs/runner.ts";
-import type { JobStore } from "./jobs/store.ts";
-import { sameSiteOnly, serveFile } from "./lib/http.ts";
+import type { WarmOptions, WarmSession } from "./instabox/warm.ts";
+import type { Job } from "./jobs/store.ts";
+import { safeRel, sameSiteOnly, serveFile } from "./lib/http.ts";
 import { home } from "./routes/home.tsx";
 import { ssh, sshApi } from "./routes/ssh.tsx";
 import { yt, ytApi } from "./routes/yt.tsx";
 
+/** A value or a promise of it: local objects answer at once, the Worker's proxies over the wire. */
+type Awaitable<T> = T | Promise<T>;
+
 /** Everything a route needs, built once in index.tsx (or in a test) and handed to it. */
 export interface Deps {
   cfg: Config;
-  store: JobStore;
-  runner: Runner;
+  store: {
+    get(id: string): Awaitable<Job | undefined>;
+    all(): Awaitable<Job[]>;
+    done(): Awaitable<Job[]>;
+    /** A job for the same URL that has not finished yet. */
+    active(url: string): Awaitable<Job | undefined>;
+    create(url: string, playlist: boolean): Awaitable<Job>;
+    /** The job's directory on the mini's disk; only the local disk path ever uses it. */
+    dir(job: Job): string;
+  };
+  runner: {
+    /** Queue a created job. The mini's agent endpoint enqueues on create; the Worker does not. */
+    enqueue(job: Job): void;
+    cancel(id: string): Promise<Job | undefined>;
+  };
   instabox: Instabox;
-  warmups: Warmups;
-  leases: LeaseBook;
+  warmups: {
+    start(api: Instabox, id: string, opts?: WarmOptions): Awaitable<WarmSession>;
+    get(id: string): Awaitable<WarmSession | undefined>;
+  };
+  leases: {
+    /** Served from a snapshot on the Worker, from the book on the mini: sync by design. */
+    active(id: string): string | undefined;
+    set(id: string, expiresAt: string): void;
+  };
   /** The directory holding app.css, htmx, the icons, sw.js and the manifest. */
   staticRoot: string;
+  /** How this app reaches the shell's files and a job's mp3s. Default: the local disk. The
+   * Cloudflare Worker plugs in a pass-through to the assets store and the mini's agent instead. */
+  io?: AppIo;
+}
+
+/** The three things a server-less deployment cannot do locally: serve a static file, serve an
+ * mp3, and stream progress from local memory. */
+export interface AppIo {
+  /** A file of the shell by its relative path (`safeRel`-checked already), `opts.cache` set on disk serving. */
+  staticFile(c: Context, rel: string, opts?: { cache?: string }): Response | Promise<Response>;
+  /** `/yt/files/:job/:n` — validate nothing here; the other end owns the job's files. */
+  jobFile(c: Context): Response | Promise<Response>;
+  /** `/api/yt/jobs/:id/events` — the stream is produced on the mini and passed through. Optional:
+   * without it the shared endpoint renders locally, which is right wherever the queue lives. */
+  jobEvents?(c: Context): Response | Promise<Response>;
+  /** `/api/ssh/boxes/:id/events` — same pass-through, for a wake's steps. */
+  warmEvents?(c: Context): Response | Promise<Response>;
 }
 
 export type AppEnv = { Variables: Deps };
@@ -52,18 +91,22 @@ export function createApp(deps: Deps): Hono<AppEnv> {
     } catch {
       // keep the refusal
     }
-    return serveFile(c, deps.staticRoot, decoded);
+    if (safeRel(decoded) === null) return c.text("Not found", 404);
+    return deps.io ? deps.io.staticFile(c, decoded) : serveFile(c, deps.staticRoot, decoded);
   });
   app.get(
     "/sw.js",
-    (c) => serveFile(c, deps.staticRoot, "sw.js", { cache: "no-cache" }),
+    (c) =>
+      deps.io
+        ? deps.io.staticFile(c, "sw.js", { cache: "no-cache" })
+        : serveFile(c, deps.staticRoot, "sw.js", { cache: "no-cache" }),
   );
   app.get(
     "/manifest.webmanifest",
     (c) =>
-      serveFile(c, deps.staticRoot, "manifest.webmanifest", {
-        cache: "no-cache",
-      }),
+      deps.io
+        ? deps.io.staticFile(c, "manifest.webmanifest", { cache: "no-cache" })
+        : serveFile(c, deps.staticRoot, "manifest.webmanifest", { cache: "no-cache" }),
   );
 
   const api = new Hono<AppEnv>().route("/", ytApi).route("/", sshApi);

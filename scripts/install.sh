@@ -30,6 +30,7 @@ sed \
 launchctl bootout "gui/$(id -u)/dev.pocket-mini.app" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$plist"
 
-echo "Pocket Mini is running on 127.0.0.1:3000. Logs: $logs/pocket-mini.log"
-echo "Publish it on the tailnet:  tailscale serve --bg --https=443 http://127.0.0.1:3000"
-echo "Stop it with:               launchctl bootout gui/$(id -u)/dev.pocket-mini.app"
+echo "Pocket Mini agent (headless) is running on ${PORT:-3000}. Logs: $logs/pocket-mini.log"
+echo "Publish it through Cloudflare:  cf tunnel (see README, 'On the Mac mini')"
+echo "For the old tailnet web UI:    tailscale serve --bg --https=443 http://127.0.0.1:${PORT:-3000}"
+echo "Stop it with:                  launchctl bootout gui/$(id -u)/dev.pocket-mini.app"
