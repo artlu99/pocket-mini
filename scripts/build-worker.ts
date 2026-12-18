@@ -37,6 +37,7 @@ const miniUrl = Deno.env.get("MINI_URL") ?? "http://127.0.0.1:3100";
 const workerConfig = {
   name: "pocket-mini",
   compatibilityDate: "2026-12-16",
+  domains: [Deno.env.get("WORKER_DOMAIN") ?? "pocket-mini.artlu.xyz"],
   env: {
     ASSETS: { type: "assets" },
     MINI_URL: { type: "text", value: miniUrl },

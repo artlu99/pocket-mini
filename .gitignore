@@ -10,3 +10,5 @@ worker.secrets.env
 worker/.dev.vars
 .wrangler/
 worker/.wrangler/
+MINI-SETUP.md
+mini-token.env
