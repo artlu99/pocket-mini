@@ -21,11 +21,14 @@ deno="$(command -v deno)" || { echo "deno is not on PATH: brew install deno" >&2
   exit 1
 }
 manager="$(launchctl managername 2>/dev/null || echo unknown)"
-[ "$manager" = "AquaSystem" ] || {
-  echo "launchctl sees no GUI session (managername: $manager), so it cannot bootstrap (that is error 5)." >&2
-  echo "Log in on the mini's screen once, then run this again." >&2
-  exit 1
-}
+case "$manager" in
+  Aqua | AquaSystem) ;; # a GUI login — Screen Sharing counts
+  *)
+    echo "launchctl sees no GUI session (managername: $manager), so it cannot bootstrap (that is error 5)." >&2
+    echo "Log in on the mini's screen once, then run this again." >&2
+    exit 1
+    ;;
+esac
 if [ -e /Library/LaunchDaemons/dev.pocket-mini.app.plist ]; then
   echo "A LaunchDaemon of the same label exists; its label blocks this one." >&2
   echo "  sudo launchctl bootout system/dev.pocket-mini.app 2>/dev/null" >&2
@@ -55,7 +58,22 @@ fi
 if command -v plutil >/dev/null; then plutil -lint "$plist" || exit 1; fi
 
 launchctl bootout "gui/$(id -u)/dev.pocket-mini.app" 2>/dev/null || true
-launchctl bootstrap "gui/$(id -u)" "$plist"
+# bootout lands asynchronously: a label that is still there makes bootstrap fail with error 5.
+for _ in 1 2 3; do
+  launchctl print "gui/$(id -u)/dev.pocket-mini.app" >/dev/null 2>&1 || break
+  sleep 1
+done
+if launchctl print "gui/$(id -u)/dev.pocket-mini.app" >/dev/null 2>&1; then
+  echo "An instance is still loaded under dev.pocket-mini.app and would not leave:" >&2
+  echo "  launchctl remove dev.pocket-mini.app    # then run this script again" >&2
+  exit 1
+fi
+if ! launchctl bootstrap "gui/$(id -u)" "$plist"; then
+  echo "bootstrap failed — inspect with:" >&2
+  echo "  launchctl print gui/\$(id -u)/dev.pocket-mini.app" >&2
+  echo "  plutil -lint $plist && cat $plist" >&2
+  exit 1
+fi
 
 echo "Pocket Mini agent (headless) is running on ${PORT:-3000}. Logs: $logs/pocket-mini.log"
 echo "Publish it through Cloudflare:  cf tunnel (see README, 'On the Mac mini')"
