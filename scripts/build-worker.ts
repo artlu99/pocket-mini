@@ -43,6 +43,8 @@ const workerConfig = {
     BASE_PATH: { type: "text", value: Deno.env.get("BASE_PATH") ?? "" },
     YT_EXTRA_HOSTS: { type: "text", value: Deno.env.get("YT_EXTRA_HOSTS") ?? "" },
     MINI_TOKEN: { type: "secret" },
+    CF_ACCESS_CLIENT_ID: { type: "secret" },
+    CF_ACCESS_CLIENT_SECRET: { type: "secret" },
   },
   manifest: { type: "partial", mainModule: "index.js", modules: {} },
 };

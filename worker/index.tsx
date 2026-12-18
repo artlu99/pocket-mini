@@ -13,13 +13,18 @@ interface Bindings {
   MINI_TOKEN: string;
   BASE_PATH?: string;
   YT_EXTRA_HOSTS?: string;
-  ASSETS: { fetch(request: Request): Promise<Response> };
+  /** The Worker's Cloudflare Access service identity, when the tunnel demands one. */
+  CF_ACCESS_CLIENT_ID?: string;
+  CF_ACCESS_CLIENT_SECRET?: string;
+  ASSETS?: { fetch(request: Request): Promise<Response> };
 }
 
 /** Static files come from the asset store; `opts.cache` keeps the sw.js and manifest uncacheable. */
 function assetsIo(env: Bindings): Pick<AppIo, "staticFile"> {
   return {
     staticFile: async (c, rel, opts = {}) => {
+      // Only the raw-runtime smoke test runs without an asset store.
+      if (!env.ASSETS) return c.text("Not found", 404);
       const res = await env.ASSETS.fetch(new Request(new URL(`/${rel}`, c.req.url)));
       if (!opts.cache) return res;
       const headers = new Headers(res.headers);
@@ -31,7 +36,13 @@ function assetsIo(env: Bindings): Pick<AppIo, "staticFile"> {
 
 function worker(env: Bindings): ReturnType<typeof createApp> {
   const cfg = loadConfig({ BASE_PATH: env.BASE_PATH ?? "", YT_EXTRA_HOSTS: env.YT_EXTRA_HOSTS ?? "" });
-  const api = new MiniApi(env.MINI_URL, env.MINI_TOKEN, fetch);
+  const accessHeaders: Record<string, string> = {};
+  if (env.CF_ACCESS_CLIENT_ID && env.CF_ACCESS_CLIENT_SECRET) {
+    accessHeaders["CF-Access-Client-Id"] = env.CF_ACCESS_CLIENT_ID;
+    accessHeaders["CF-Access-Client-Secret"] = env.CF_ACCESS_CLIENT_SECRET;
+  }
+  // workerd's fetch must be called on the global object; as a method it is an illegal invocation.
+  const api = new MiniApi(env.MINI_URL, env.MINI_TOKEN, fetch.bind(globalThis), accessHeaders);
   const deps: Deps = {
     ...miniDeps(api, cfg),
     io: {

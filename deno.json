@@ -13,6 +13,7 @@
     "dev": "deno run --watch --allow-env --env-file=.env --allow-read=. --allow-write=. --allow-net=api.instabox.sh,127.0.0.1 --allow-run=/opt/homebrew/bin/yt-dlp,yt-dlp src/index.tsx",
     "mini": "deno run --allow-env --env-file=.env --allow-read=. --allow-write=. --allow-net=api.instabox.sh,127.0.0.1 --allow-run=/opt/homebrew/bin/yt-dlp src/agent.tsx",
     "worker": "deno run --allow-read=. --allow-write=. --allow-env --allow-run=deno scripts/build-worker.ts",
+    "smoke": "deno run -A scripts/smoke.ts",
     "check": "deno check src/**/*.ts src/**/*.tsx worker/**/*.tsx scripts/**/*.ts",
     "test": "deno test --allow-read --allow-write --allow-env --allow-run=yt-dlp,ffmpeg,ffprobe,/opt/homebrew/bin/yt-dlp,/opt/homebrew/bin/ffmpeg,/opt/homebrew/bin/ffprobe src",
     "css": "deno task --config css/deno.json build"
@@ -22,7 +23,9 @@
       "static/",
       "data/",
       "css/node_modules/",
-      ".cloudflare/"
+      ".cloudflare/",
+      "worker/.wrangler/",
+      ".smoke-data/"
     ]
   },
   "fmt": {
@@ -33,7 +36,9 @@
       "static/",
       "data/",
       "css/node_modules/",
-      ".cloudflare/"
+      ".cloudflare/",
+      "worker/.wrangler/",
+      ".smoke-data/"
     ]
   }
 }

@@ -104,6 +104,8 @@ instabox keys create --name pocket-mini --scope machines:read --scope machines:w
 4. Publish the front: `deno task worker` builds `.cloudflare/output/v1`, then
    `cf deploy --prebuilt --secrets-file worker.secrets.env` (that file holds `MINI_TOKEN`, and is
    gitignored). Set the Worker's `MINI_URL` first: `MINI_URL=https://mini.<your-domain> deno task worker`.
+   `deno task smoke` runs the same built bundle under workerd on this machine, against a live
+   agent — a dry run of the whole thing before any of it goes online.
 5. Put Cloudflare Access (an email allowlist) in front of the Worker's hostname — that is the login.
 6. On the phone: open the Worker's URL, Add to Home Screen. For the iOS Shortcut, make one that
    opens `<worker-url>/yt?url=<Shortcut Input>`.
@@ -118,6 +120,7 @@ instabox keys create --name pocket-mini --scope machines:read --scope machines:w
 | `deno task start` | run, the way launchd used to |
 | `deno task mini` | run the headless agent, the way launchd does now (needs `MINI_TOKEN`) |
 | `deno task worker` | build the Cloudflare Worker into `.cloudflare/output/v1` (`MINI_URL` from the environment) |
+| `deno task smoke` | run the built Worker under real workerd against a live agent (`scripts/smoke.ts`; needs `npx` for wrangler) |
 | `deno task check` | type-check everything |
 | `deno task test` | 63 tests. The yt-dlp ones use real yt-dlp and ffmpeg on media they generate, and are skipped without them |
 | `deno task css` | rebuild `static/app.css` after changing classes in `src/` |
@@ -166,7 +169,8 @@ src/split_test.ts    the split end to end: Worker-shaped Deps against the in-pro
 worker/index.tsx     the Cloudflare Worker's entry: proxied Deps, the asset store, nothing else
 static/              app.css (built), htmx + its SSE extension, sw.js, manifest, icons
 css/                 the stylesheet's source and its own deno.json, so Tailwind stays out of the app's dependencies
-launchd/, scripts/   the LaunchAgent template, its installer, the Worker build script
+launchd/, scripts/   the LaunchAgent template, its installer, the Worker build script, the smoke test
+worker/              the Worker's entry, its wrangler dev config, and .dev.vars.example
 ```
 
 ## How it stays small and safe
@@ -223,6 +227,7 @@ with "Save to Files", and inline `<audio>` plays in place.
 | --- | --- |
 | Both tools end to end against the mock, the cross-site guard, byte-range serving, the share target, a `BASE_PATH` mount | 63 tests (`deno task test`) |
 | The split, end to end: the shared routes on Worker-shaped `Deps`, every job and instabox call carried to the agent over HTTP, the streams passed through, the mp3s and their byte ranges, the lease badge arriving late but arriving | `src/split_test.ts`, in-process, no Cloudflare needed |
+| The built Worker bundle under the real runtime: pages, assets from the store, streams, ranges, the guard — with a live agent beside it | `deno task smoke` (workerd via wrangler dev), all green |
 | The yt-dlp pipeline, its progress lines, a failure, a cancel | tests with real yt-dlp 2026.12.12 and ffmpeg on generated media |
 | The tags shown on a file | the real yt-dlp and ffmpeg, given a video described the way YouTube describes one: read back with a cover and without |
 | Real YouTube, one video | a Shorts link became a tagged 128K mp3, 213 s, with the cover embedded, served with byte ranges |

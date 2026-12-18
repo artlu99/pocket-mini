@@ -1,0 +1,6 @@
+# Copy to worker/.dev.vars for `deno task smoke` (and wrangler dev generally).
+# worker/.dev.vars is gitignored.
+MINI_TOKEN=smoke-token
+# The Worker's Access service identity, once the tunnel's service-token policy exists:
+# CF_ACCESS_CLIENT_ID=<id>.access
+# CF_ACCESS_CLIENT_SECRET=<secret>

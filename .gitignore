@@ -6,3 +6,7 @@ AGENTS.md
 deno.lock
 .cloudflare/
 worker.secrets.env
+.smoke-data/
+worker/.dev.vars
+.wrangler/
+worker/.wrangler/
