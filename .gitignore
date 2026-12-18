@@ -12,3 +12,4 @@ worker/.dev.vars
 worker/.wrangler/
 MINI-SETUP.md
 mini-token.env
+pocket-mini-split.bundle
