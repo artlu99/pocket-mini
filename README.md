@@ -112,10 +112,10 @@ instabox keys create --name pocket-mini --scope machines:read --scope machines:w
 7. For debugging, the old door still works: `tailscale serve --bg --https=443
    http://127.0.0.1:$PORT` — but that page is the agent now, which has none.
 
-This deployment: `pocket-mini.artlu.xyz` (the Worker, behind Access with a one-time PIN to
-`REDACTED`) and `m1-mini.artlu.xyz` (the tunnel, behind a service-token
-policy). The tunnel is `pocket-mini`; the secrets live in gitignored `worker.secrets.env` and
-`MINI-SETUP.md` holds the mini-side steps.
+This deployment: `pocket-mini.artlu.xyz` (the Worker, behind Cloudflare Access with a
+one-time PIN allowlist) and `m1-mini.artlu.xyz` (the tunnel, behind a service-token
+policy). The tunnel is `pocket-mini`; the secrets live in gitignored `worker.secrets.env`
+and `MINI-SETUP.md` holds the mini-side steps.
 
 ## Commands
 
