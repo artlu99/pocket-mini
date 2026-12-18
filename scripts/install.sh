@@ -12,6 +12,27 @@ app="$(cd "$(dirname "$0")/.." && pwd)"
 [ -f "$app/.env" ] || { echo "No .env in $app. Run: cp .env.example .env && chmod 600 .env" >&2; exit 1; }
 
 deno="$(command -v deno)" || { echo "deno is not on PATH: brew install deno" >&2; exit 1; }
+deno="$(command -v deno)" || { echo "deno is not on PATH: brew install deno" >&2; exit 1; }
+
+# It is an agent for YOUR login: never sudo, and never a bare SSH session (no GUI domain there).
+[ "$(id -u)" -ne 0 ] || {
+  echo "Do not run it with sudo. As root, gui/0 does not exist (that is error 125)." >&2
+  echo "Undo a sudo attempt: sudo rm -f /var/root/Library/LaunchAgents/dev.pocket-mini.app.plist" >&2
+  exit 1
+}
+manager="$(launchctl managername 2>/dev/null || echo unknown)"
+[ "$manager" = "AquaSystem" ] || {
+  echo "launchctl sees no GUI session (managername: $manager), so it cannot bootstrap (that is error 5)." >&2
+  echo "Log in on the mini's screen once, then run this again." >&2
+  exit 1
+}
+if [ -e /Library/LaunchDaemons/dev.pocket-mini.app.plist ]; then
+  echo "A LaunchDaemon of the same label exists; its label blocks this one." >&2
+  echo "  sudo launchctl bootout system/dev.pocket-mini.app 2>/dev/null" >&2
+  echo "  sudo rm /Library/LaunchDaemons/dev.pocket-mini.app.plist" >&2
+  exit 1
+fi
+
 ytdlp="$(sed -n 's/^YTDLP=//p' "$app/.env" | tail -n 1)"
 [ -x "$ytdlp" ] || { echo "YTDLP=$ytdlp is not an executable. Set it in $app/.env" >&2; exit 1; }
 
@@ -26,6 +47,12 @@ sed \
   -e "s|__YTDLP__|$ytdlp|g" \
   -e "s|__LOGS__|$logs|g" \
   "$app/launchd/dev.pocket-mini.app.plist.template" > "$plist"
+
+if grep -q "__" "$plist"; then
+  echo "The template left a placeholder behind — see $plist" >&2
+  exit 1
+fi
+if command -v plutil >/dev/null; then plutil -lint "$plist" || exit 1; fi
 
 launchctl bootout "gui/$(id -u)/dev.pocket-mini.app" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$plist"
